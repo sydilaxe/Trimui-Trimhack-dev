@@ -1,0 +1,2090 @@
+/* Trimhack: NetHack's "trimui" window port, for the TrimUI Brick / Brick Pro
+ * under MustardOS: SDL2, played with the d-pad and buttons only.
+ *
+ *   d-pad / stick   move (two d-pad directions together: diagonal)
+ *   B + direction   run;  B alone: cancel / escape
+ *   A               context action (stairs, pick up, else search)
+ *   X               command popup (tabs; L1/R1/L2/R2/F1/F2 there assigns)
+ *   Y               inventory (A on an item: what to do with it)
+ *   L1 R1 L2 R2 F1 F2   the commands assigned to them
+ *   SELECT          message log
+ *   START / MENU    game menu (save, zoom, tiles/text, options, ...)
+ *
+ * Prompts are popups: item pickers built from NetHack's "[abc or ?*]",
+ * a direction prompt, yes/no buttons, an on-screen keyboard for text. */
+#include "tui_ui.h"
+
+#include <ctype.h>
+#include <dirent.h>
+#include <signal.h>
+#include <unistd.h>
+
+#include "hack.h"
+#include "dlb.h"
+#include "func_tab.h"
+
+extern int trimui_in_getpos; /* do_name.c (patched) */
+extern short glyph2tile[];   /* tile.c, made by tilemap */
+extern const char *status_fieldfmt[MAXBLSTATS];
+extern boolean status_activefields[MAXBLSTATS];
+
+/* ------------------------------------------------------------------ state */
+#define MAXWIN 40
+typedef struct {
+    int type, used, is_menu;
+    TuiItem *items;
+    anything *ids;
+    int n, cap;
+    char *prompt;
+} TWin;
+static TWin wins[MAXWIN];
+
+typedef struct {
+    int glyph, ch, color;
+    unsigned special;
+} Cell;
+static Cell mapc[COLNO][ROWNO];
+static int curs_x = 1, curs_y = 0;
+static int cam_x = 1, cam_y = 0;
+static boolean show_cursor;
+static boolean gfx_up;
+
+/* messages */
+#define HISTN 400
+static char *hist[HISTN];
+static int hist_n, hist_start; /* ring */
+#define MAXVIS 4
+static char vis[MAXVIS][BUFSZ];
+static int vis_n, fresh, msg_suppress, msg_turn_new = 1;
+
+/* status */
+static char st_val[MAXBLSTATS][BUFSZ];
+static int st_color[MAXBLSTATS];
+static long st_cond;
+static unsigned long st_condcolor[BL_MASK_BITS];
+static int st_hp_pct = 100;
+static long st_raw_hp = 1, st_raw_hpmax = 1;
+
+/* keys waiting for NetHack */
+static int kq[128], kq_h, kq_t;
+static const char *pending_ext;
+
+/* tiles */
+static Uint32 *tile_px;
+static int tile_w, tile_h, tiles_per_row, ntiles;
+#define TILE 16
+static const int tile_cells[] = {24, 32, 40, 48, 64};
+#define NTZOOM 5
+
+static void draw_scene_cursor(void);
+
+static char *tui_strdup(const char *s)
+{
+    char *d = (char *) alloc(strlen(s) + 1);
+    return strcpy(d, s);
+}
+
+/* ------------------------------------------------------------------ keys queue */
+static void kq_push(int k)
+{
+    int n = (kq_t + 1) % 128;
+    if (n != kq_h)
+        kq[kq_t] = k, kq_t = n;
+}
+
+static int kq_pop(void)
+{
+    int k;
+    if (kq_h == kq_t)
+        return -1;
+    k = kq[kq_h];
+    kq_h = (kq_h + 1) % 128;
+    return k;
+}
+
+static void kq_clear(void)
+{
+    kq_h = kq_t = 0;
+    pending_ext = 0;
+}
+
+/* sends a command's keys ("#name": an extended command) */
+static void send_keys(const char *keys)
+{
+    if (keys[0] == '#' && keys[1]) {
+        pending_ext = keys + 1;
+        kq_push('#');
+        return;
+    }
+    for (; *keys; keys++)
+        kq_push((unsigned char) *keys);
+}
+
+/* ------------------------------------------------------------------ tiles */
+static void load_tiles(void)
+{
+    SDL_Surface *s = SDL_LoadBMP("nhtiles.bmp"), *c;
+    if (!s) {
+        fprintf(stderr, "trimhack: no nhtiles.bmp (%s): text only\n", SDL_GetError());
+        return;
+    }
+    c = SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_ARGB8888, 0);
+    SDL_FreeSurface(s);
+    if (!c)
+        return;
+    tile_w = c->w, tile_h = c->h;
+    tile_px = (Uint32 *) malloc((size_t) tile_w * tile_h * 4);
+    if (tile_px) {
+        int y;
+        SDL_LockSurface(c);
+        for (y = 0; y < tile_h; y++)
+            memcpy(tile_px + y * tile_w, (Uint8 *) c->pixels + y * c->pitch, tile_w * 4);
+        SDL_UnlockSurface(c);
+        tiles_per_row = tile_w / TILE;
+        ntiles = tiles_per_row * (tile_h / TILE);
+    }
+    SDL_FreeSurface(c);
+}
+
+static boolean tiles_on(void)
+{
+    return tile_px && tui_cfg.tiles;
+}
+
+/* nearest-neighbour scaled tile */
+static void draw_tile(int t, int x, int y, int size)
+{
+    int tx, ty, i, j;
+    if (t < 0 || t >= ntiles)
+        return;
+    tx = (t % tiles_per_row) * TILE;
+    ty = (t / tiles_per_row) * TILE;
+    for (j = 0; j < size; j++) {
+        int dy = y + j, sy = ty + j * TILE / size;
+        Uint32 *src, *dst;
+        if (dy < 0 || dy >= tui_H)
+            continue;
+        src = tile_px + sy * tile_w + tx;
+        dst = tui_px + dy * tui_W;
+        for (i = 0; i < size; i++) {
+            int dx = x + i;
+            if (dx >= 0 && dx < tui_W)
+                dst[dx] = src[i * TILE / size] | 0xFF000000u;
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ geometry */
+static int msg_h(void)
+{
+    return tui_cfg.msglines * tui_line(UI_SIZE_MSG) + 6;
+}
+
+static int st_h(void)
+{
+    return 2 * tui_line(UI_SIZE_MSG) + 8;
+}
+
+static void cell_size(int *cw, int *ch)
+{
+    if (tiles_on()) {
+        int z = tui_cfg.tzoom < 0 || tui_cfg.tzoom >= NTZOOM ? 1 : tui_cfg.tzoom;
+        *cw = *ch = tile_cells[z];
+    } else {
+        *cw = tui_zooms[tui_cfg.zoom].cw;
+        *ch = tui_zooms[tui_cfg.zoom].ch;
+    }
+}
+
+/* ------------------------------------------------------------------ walls */
+enum { SEG_U = 1, SEG_D = 2, SEG_L = 4, SEG_R = 8 };
+static int wall_segs(int glyph)
+{
+    if (!glyph_is_cmap(glyph))
+        return 0;
+    switch (glyph_to_cmap(glyph)) {
+    case S_vwall: return SEG_U | SEG_D;
+    case S_hwall: return SEG_L | SEG_R;
+    case S_tlcorn: return SEG_R | SEG_D;
+    case S_trcorn: return SEG_L | SEG_D;
+    case S_blcorn: return SEG_U | SEG_R;
+    case S_brcorn: return SEG_U | SEG_L;
+    case S_crwall: return SEG_U | SEG_D | SEG_L | SEG_R;
+    case S_tuwall: return SEG_U | SEG_L | SEG_R;
+    case S_tdwall: return SEG_D | SEG_L | SEG_R;
+    case S_tlwall: return SEG_U | SEG_D | SEG_L;
+    case S_trwall: return SEG_U | SEG_D | SEG_R;
+    }
+    return 0;
+}
+
+static void draw_wall(int x, int y, int cw, int ch, int segs, Uint32 c)
+{
+    int t = cw / 5 < 2 ? 2 : cw / 5, mx = x + (cw - t) / 2, my = y + (ch - t) / 2;
+    if (segs & SEG_U)
+        tui_fill(mx, y, t, my - y + t, c);
+    if (segs & SEG_D)
+        tui_fill(mx, my, t, y + ch - my, c);
+    if (segs & SEG_L)
+        tui_fill(x, my, mx - x + t, t, c);
+    if (segs & SEG_R)
+        tui_fill(mx, my, x + cw - mx, t, c);
+}
+
+/* ------------------------------------------------------------------ context action */
+static const char *context_action(char *key)
+{
+    struct trap *t;
+    if (!isok(u.ux, u.uy)) {
+        *key = 's';
+        return "Search";
+    }
+    if ((u.ux == xupstair && u.uy == yupstair) || (u.ux == xupladder && u.uy == yupladder)
+        || (u.ux == sstairs.sx && u.uy == sstairs.sy && sstairs.up)) {
+        *key = '<';
+        return "Go up";
+    }
+    if ((u.ux == xdnstair && u.uy == ydnstair) || (u.ux == xdnladder && u.uy == ydnladder)
+        || (u.ux == sstairs.sx && u.uy == sstairs.sy && !sstairs.up)) {
+        *key = '>';
+        return "Go down";
+    }
+    if (OBJ_AT(u.ux, u.uy) && !u.uswallow) {
+        *key = ',';
+        return "Pick up";
+    }
+    if ((t = t_at(u.ux, u.uy)) != 0 && t->tseen && (t->ttyp == HOLE || t->ttyp == TRAPDOOR)) {
+        *key = '>';
+        return "Go down";
+    }
+    if (IS_FOUNTAIN(levl[u.ux][u.uy].typ) || IS_SINK(levl[u.ux][u.uy].typ)
+        || IS_ALTAR(levl[u.ux][u.uy].typ) || IS_THRONE(levl[u.ux][u.uy].typ)) {
+        *key = ':';
+        return "Look here";
+    }
+    *key = 's';
+    return "Search";
+}
+
+/* ------------------------------------------------------------------ drawing */
+static void follow_camera(int cols, int rows)
+{
+    int fx = curs_x, fy = curs_y, mx, my;
+
+    if (!isok(fx, fy))
+        fx = u.ux, fy = u.uy;
+    mx = cols / 4;
+    my = rows / 4;
+    if (cols >= COLNO - 1)
+        cam_x = 1 - (cols - (COLNO - 1)) / 2;
+    else {
+        if (fx < cam_x + mx)
+            cam_x = fx - mx;
+        if (fx > cam_x + cols - 1 - mx)
+            cam_x = fx - (cols - 1 - mx);
+        if (cam_x < 1)
+            cam_x = 1;
+        if (cam_x > COLNO - cols)
+            cam_x = COLNO - cols;
+    }
+    if (rows >= ROWNO)
+        cam_y = -(rows - ROWNO) / 2;
+    else {
+        if (fy < cam_y + my)
+            cam_y = fy - my;
+        if (fy > cam_y + rows - 1 - my)
+            cam_y = fy - (rows - 1 - my);
+        if (cam_y < 0)
+            cam_y = 0;
+        if (cam_y > ROWNO - rows)
+            cam_y = ROWNO - rows;
+    }
+}
+
+static void draw_map(void)
+{
+    int cw, ch, ay = msg_h(), ah = tui_H - msg_h() - st_h(), cols, rows, ox, oy, x, y, size;
+    boolean tl = tiles_on();
+
+    cell_size(&cw, &ch);
+    cols = tui_W / cw;
+    rows = ah / ch;
+    follow_camera(cols, rows);
+    ox = (tui_W - cols * cw) / 2;
+    oy = ay + (ah - rows * ch) / 2;
+    size = tui_size_for_cell(cw, ch);
+    for (y = 0; y < rows; y++)
+        for (x = 0; x < cols; x++) {
+            int mx = cam_x + x, my = cam_y + y, px = ox + x * cw, py = oy + y * ch, segs;
+            Cell *c;
+            Uint32 fg;
+            if (mx < 1 || mx >= COLNO || my < 0 || my >= ROWNO)
+                continue;
+            c = &mapc[mx][my];
+            if (c->glyph == NO_GLYPH || c->glyph == cmap_to_glyph(S_stone))
+                continue;
+            if (tl) {
+                draw_tile(glyph2tile[c->glyph], px, py, cw);
+                if (c->special & MG_PET) {
+                    tui_fill(px + cw - cw / 4, py + 2, cw / 5, cw / 5, TUI_RGB(255, 80, 120));
+                }
+                if (c->special & MG_DETECT)
+                    tui_frame(px, py, cw, ch, TUI_RGB(255, 80, 80), 1);
+                continue;
+            }
+            fg = tui_palette[c->color & 15];
+            if (c->special & MG_PET)
+                tui_fill(px, py, cw, ch, TUI_RGB(70, 20, 45));
+            if (c->special & MG_DETECT) {
+                tui_fill(px, py, cw, ch, fg);
+                fg = COL_BG;
+            }
+            if (c->special & MG_RIDDEN)
+                tui_fill(px, py, cw, ch, TUI_RGB(30, 50, 30));
+            if (tui_cfg.boxwalls && (segs = wall_segs(c->glyph)) != 0)
+                draw_wall(px, py, cw, ch, segs, fg);
+            else
+                tui_glyph(px + (cw - tui_advance(size)) / 2, py + (ch - size) / 2, size,
+                          (unsigned char) c->ch, fg);
+            if (c->special & MG_OBJPILE)
+                tui_fill(px + cw - 4, py + 2, 3, 3, fg);
+        }
+    if (show_cursor && isok(curs_x, curs_y)) {
+        int px = ox + (curs_x - cam_x) * cw, py = oy + (curs_y - cam_y) * ch;
+        Uint32 cc = trimui_in_getpos ? TUI_RGB(255, 80, 80) : TUI_RGB(255, 230, 120);
+        tui_frame(px - 1, py - 1, cw + 2, ch + 2, cc, trimui_in_getpos ? 3 : 2);
+    }
+}
+
+static void draw_messages(void)
+{
+    int i, lh = tui_line(UI_SIZE_MSG), h = msg_h();
+    tui_fill(0, 0, tui_W, h, COL_PANEL);
+    tui_fill(0, h - 1, tui_W, 1, COL_PANEL2);
+    for (i = 0; i < vis_n && i < MAXVIS; i++) {
+        Uint32 c = (vis_n - i <= fresh) ? COL_TEXT : COL_DIM;
+        tui_text_clip(8, 3 + i * lh, UI_SIZE_MSG, vis[i], c, tui_W - 16);
+    }
+}
+
+typedef struct {
+    char text[BUFSZ];
+    Uint32 color;
+} Tok;
+
+static Uint32 nh_color(int c)
+{
+    return (c >= 0 && c < 16 && c != NO_COLOR) ? tui_palette[c] : COL_TEXT;
+}
+
+static const char *const cond_names[BL_MASK_BITS] = {"Stone", "Slime", "Strngl", "FoodPois", "TermIll",
+                                                     "Blind", "Deaf", "Stun", "Conf", "Hallu",
+                                                     "Lev", "Fly", "Ride"};
+
+static int status_line_tokens(int line, Tok *t)
+{
+    static const int l1[] = {BL_TITLE, BL_STR, BL_DX, BL_CO, BL_IN, BL_WI, BL_CH, BL_ALIGN, BL_SCORE, -1};
+    static const int l2[] = {BL_LEVELDESC, BL_GOLD, BL_HP, BL_ENE, BL_AC, BL_XP, BL_HD, BL_TIME,
+                             BL_HUNGER, BL_CAP, -1};
+    const int *f = line ? l2 : l1;
+    int n = 0, i;
+
+    for (i = 0; f[i] >= 0; i++) {
+        int k = f[i];
+        if (!status_activefields[k] || !st_val[k][0])
+            continue;
+        if (k == BL_HP || k == BL_ENE) {
+            int mk = k == BL_HP ? BL_HPMAX : BL_ENEMAX;
+            snprintf(t[n].text, BUFSZ, "%s%s", st_val[k], st_val[mk]);
+            if (k == BL_HP && (st_color[k] < 0 || st_color[k] >= 16 || st_color[k] == NO_COLOR))
+                t[n].color = st_hp_pct <= 15 ? tui_palette[CLR_ORANGE]
+                             : st_hp_pct <= 33 ? tui_palette[CLR_RED]
+                             : st_hp_pct <= 66 ? tui_palette[CLR_YELLOW] : tui_palette[CLR_GREEN];
+            else
+                t[n].color = nh_color(st_color[k]);
+            if (k == BL_HP && st_hp_pct <= 15)
+                t[n].color = TUI_RGB(255, 60, 60);
+            n++;
+            continue;
+        }
+        if (k == BL_XP && status_activefields[BL_EXP] && st_val[BL_EXP][0]) {
+            snprintf(t[n].text, BUFSZ, "%s%s", st_val[k], st_val[BL_EXP]);
+        } else
+            snprintf(t[n].text, BUFSZ, "%s", st_val[k]);
+        t[n].color = (k == BL_HUNGER || k == BL_CAP) && (st_color[k] >= 16 || st_color[k] == NO_COLOR) ? tui_palette[CLR_YELLOW]
+                                                                                : nh_color(st_color[k]);
+        n++;
+    }
+    if (line) {
+        for (i = 0; i < BL_MASK_BITS; i++)
+            if (st_cond & (1L << i)) {
+                snprintf(t[n].text, BUFSZ, "%s", cond_names[i]);
+                t[n].color = st_condcolor[i] != NO_COLOR ? nh_color((int) st_condcolor[i])
+                             : i < 5 ? TUI_RGB(255, 70, 70) : tui_palette[CLR_ORANGE];
+                n++;
+            }
+    }
+    return n;
+}
+
+static void draw_status(void)
+{
+    int y0 = tui_H - st_h(), line;
+    Tok t[MAXBLSTATS + BL_MASK_BITS];
+    tui_fill(0, y0, tui_W, st_h(), COL_PANEL);
+    tui_fill(0, y0, tui_W, 1, COL_PANEL2);
+    for (line = 0; line < 2; line++) {
+        int n = status_line_tokens(line, t), chars = 0, i, size = UI_SIZE_MSG, x = 8;
+        int y = y0 + 4 + line * tui_line(UI_SIZE_MSG);
+        for (i = 0; i < n; i++)
+            chars += (int) strlen(t[i].text) + 1;
+        while (size > 14 && chars * tui_advance(size) > tui_W - 16)
+            size--;
+        y += (UI_SIZE_MSG - size) / 2;
+        for (i = 0; i < n; i++) {
+            x = tui_text(x, y, size, t[i].text, t[i].color);
+            x += tui_advance(size);
+        }
+    }
+}
+
+static void draw_badges(void)
+{
+    char k, buf[64];
+    const char *a;
+    int s = UI_SIZE_HINT, w, y = msg_h() + 4;
+
+    if (!gfx_up || !program_state.in_moveloop || trimui_in_getpos)
+        return;
+    a = context_action(&k);
+    snprintf(buf, sizeof buf, "A: %s", a);
+    w = tui_text_w(s, buf) + 16;
+    tui_blend(tui_W - w - 6, y, w, tui_line(s) + 4, COL_PANEL, 190);
+    tui_text(tui_W - w + 2, y + 2, s, buf, COL_ACCENT);
+}
+
+static void draw_toast(void)
+{
+    int s = UI_SIZE_MENU, w, h, x, y;
+    if (!tui_toast_text[0])
+        return;
+    w = tui_text_w(s, tui_toast_text) + 40;
+    h = tui_line(s) + 20;
+    x = (tui_W - w) / 2;
+    y = msg_h() + 40;
+    tui_panel(x, y, w, h);
+    tui_text(x + 20, y + 10, s, tui_toast_text, COL_TITLE);
+}
+
+void tui_draw_scene(void)
+{
+    tui_fill(0, 0, tui_W, tui_H, COL_BG);
+    draw_map();
+    draw_messages();
+    draw_status();
+}
+
+static void draw_scene_cursor(void)
+{
+    tui_draw_scene();
+    draw_badges();
+    draw_toast();
+}
+
+static void refresh_screen(void)
+{
+    if (!gfx_up)
+        return;
+    draw_scene_cursor();
+    tui_present();
+}
+
+/* ------------------------------------------------------------------ messages */
+static void hist_add(const char *s)
+{
+    int i = (hist_start + hist_n) % HISTN;
+    if (hist_n == HISTN) {
+        free(hist[hist_start]);
+        hist_start = (hist_start + 1) % HISTN;
+        i = (hist_start + hist_n - 1) % HISTN;
+    } else
+        hist_n++;
+    hist[i] = tui_strdup(s);
+}
+
+static const char *hist_get(int i)
+{
+    return hist[(hist_start + i) % HISTN];
+}
+
+static void more(void)
+{
+    Tev ev;
+    if (!gfx_up || msg_suppress)
+        return;
+    tui_input_flush();
+    for (;;) {
+        char buf[BUFSZ + 16];
+        int lh = tui_line(UI_SIZE_MSG), last = vis_n - 1;
+        tui_draw_scene();
+        if (last >= 0) {
+            int x = 8 + tui_text_w(UI_SIZE_MSG, vis[last]) + tui_advance(UI_SIZE_MSG);
+            snprintf(buf, sizeof buf, "--More--");
+            if (x + tui_text_w(UI_SIZE_MSG, buf) > tui_W)
+                x = tui_W - tui_text_w(UI_SIZE_MSG, buf) - 8;
+            tui_fill(x - 4, 3 + last * lh, tui_text_w(UI_SIZE_MSG, buf) + 8, lh, COL_CURSOR);
+            tui_text(x, 3 + last * lh, UI_SIZE_MSG, buf, COL_TITLE);
+        }
+        tui_hintbar("A: continue   B: skip the rest");
+        tui_present();
+        if (!tui_wait(&ev, -1))
+            continue;
+        if (ev.type == TEV_QUIT)
+            break;
+        if (ev.type == TEV_BTN && (ev.btn == BI_B || ev.btn == BI_MENU)) {
+            msg_suppress = 1;
+            break;
+        }
+        if (ev.type == TEV_BTN || ev.type == TEV_KEY)
+            break;
+    }
+    fresh = 0;
+}
+
+static void msg_line(const char *s)
+{
+    int maxc = (tui_W - 16) / tui_advance(UI_SIZE_MSG), lines = tui_cfg.msglines;
+    char buf[BUFSZ];
+
+    if (lines > MAXVIS)
+        lines = MAXVIS;
+    /* join short messages onto the last line, as the tty port does */
+    if (vis_n > 0 && fresh > 0 && (int) (strlen(vis[vis_n - 1]) + 2 + strlen(s)) <= maxc) {
+        snprintf(buf, sizeof buf, "%s  %s", vis[vis_n - 1], s);
+        strcpy(vis[vis_n - 1], buf);
+        return;
+    }
+    if (fresh >= lines)
+        more();
+    if (vis_n >= lines) {
+        memmove(vis[0], vis[1], sizeof vis[0] * (MAXVIS - 1));
+        vis_n = lines - 1;
+    }
+    snprintf(vis[vis_n++], BUFSZ, "%s", s);
+    fresh++;
+}
+
+static void message(const char *s)
+{
+    int maxc = (tui_W - 16) / tui_advance(UI_SIZE_MSG);
+    char buf[BUFSZ];
+    const char *p = s;
+
+    if (msg_turn_new) {
+        vis_n = 0;
+        fresh = 0;
+        msg_turn_new = 0;
+    }
+    if (msg_suppress)
+        return;
+    /* wrap long messages at spaces */
+    while ((int) strlen(p) > maxc) {
+        int cut = maxc;
+        while (cut > maxc / 2 && p[cut] != ' ')
+            cut--;
+        if (p[cut] != ' ')
+            cut = maxc;
+        memcpy(buf, p, cut);
+        buf[cut] = 0;
+        msg_line(buf);
+        p += cut;
+        while (*p == ' ')
+            p++;
+    }
+    if (*p)
+        msg_line(p);
+}
+
+/* the player is about to be asked for input: what is shown has been seen */
+static void input_starts(void)
+{
+    msg_suppress = 0;
+    fresh = 0;
+    msg_turn_new = 1;
+    tui_toast_text[0] = 0;
+}
+
+/* ------------------------------------------------------------------ windows */
+static winid trimui_create_nhwindow(int type)
+{
+    int i;
+    for (i = 0; i < MAXWIN; i++)
+        if (!wins[i].used) {
+            memset(&wins[i], 0, sizeof wins[i]);
+            wins[i].used = 1;
+            wins[i].type = type;
+            return i;
+        }
+    panic("trimui: out of windows");
+    return WIN_ERR;
+}
+
+static void win_clear_items(TWin *w)
+{
+    int i;
+    for (i = 0; i < w->n; i++)
+        free(w->items[i].text);
+    w->n = 0;
+    if (w->prompt)
+        free(w->prompt), w->prompt = 0;
+}
+
+static TuiItem *win_add(TWin *w, const char *text)
+{
+    TuiItem *it;
+    if (w->n == w->cap) {
+        w->cap = w->cap ? w->cap * 2 : 32;
+        w->items = (TuiItem *) realloc(w->items, w->cap * sizeof *w->items);
+        w->ids = (anything *) realloc(w->ids, w->cap * sizeof *w->ids);
+    }
+    it = &w->items[w->n];
+    memset(it, 0, sizeof *it);
+    it->text = tui_strdup(text);
+    it->data = w->n;
+    w->ids[w->n].a_void = 0;
+    w->n++;
+    return it;
+}
+
+static void trimui_clear_nhwindow(winid win)
+{
+    if (win < 0 || win >= MAXWIN || !wins[win].used)
+        return;
+    switch (wins[win].type) {
+    case NHW_MAP: {
+        int x, y;
+        for (x = 0; x < COLNO; x++)
+            for (y = 0; y < ROWNO; y++)
+                mapc[x][y].glyph = cmap_to_glyph(S_stone), mapc[x][y].ch = ' ', mapc[x][y].special = 0;
+        break;
+    }
+    case NHW_MESSAGE:
+        if (fresh > 0 && vis_n > 0)
+            more();
+        vis_n = 0;
+        fresh = 0;
+        break;
+    case NHW_STATUS:
+        break;
+    default:
+        win_clear_items(&wins[win]);
+        wins[win].is_menu = 0;
+    }
+}
+
+static void show_text_window(TWin *w)
+{
+    char **lines;
+    int i;
+    if (!w->n)
+        return;
+    lines = (char **) alloc(w->n * sizeof *lines);
+    for (i = 0; i < w->n; i++)
+        lines[i] = w->items[i].text;
+    tui_textview(w->prompt, lines, w->n);
+    free(lines);
+}
+
+static void trimui_display_nhwindow(winid win, BOOLEAN_P blocking)
+{
+    if (win < 0 || win >= MAXWIN || !wins[win].used)
+        return;
+    switch (wins[win].type) {
+    case NHW_MESSAGE:
+        if (blocking && fresh > 0)
+            more();
+        refresh_screen();
+        break;
+    case NHW_MAP:
+    case NHW_STATUS:
+        refresh_screen();
+        break;
+    default:
+        show_text_window(&wins[win]);
+        win_clear_items(&wins[win]);
+    }
+}
+
+static void trimui_destroy_nhwindow(winid win)
+{
+    if (win < 0 || win >= MAXWIN || !wins[win].used)
+        return;
+    if (wins[win].type == NHW_MENU || wins[win].type == NHW_TEXT) {
+        win_clear_items(&wins[win]);
+        free(wins[win].items);
+        free(wins[win].ids);
+        memset(&wins[win], 0, sizeof wins[win]);
+    }
+}
+
+static void trimui_curs(winid win, int x, int y)
+{
+    if (win >= 0 && win < MAXWIN && wins[win].type == NHW_MAP)
+        curs_x = x, curs_y = y;
+}
+
+static void trimui_putstr(winid win, int attr, const char *str)
+{
+    TWin *w;
+    if (win < 0 || win >= MAXWIN || !wins[win].used) {
+        fprintf(stderr, "%s\n", str);
+        return;
+    }
+    w = &wins[win];
+    switch (w->type) {
+    case NHW_MESSAGE:
+        if (!(attr & ATR_NOHISTORY))
+            hist_add(str);
+        message(str);
+        break;
+    case NHW_STATUS:
+    case NHW_MAP:
+        break;
+    default: {
+        TuiItem *it = win_add(w, str);
+        if (attr & (ATR_BOLD | ATR_INVERSE))
+            it->color = COL_TITLE;
+    }
+    }
+}
+
+static void trimui_display_file(const char *fname, BOOLEAN_P complain)
+{
+    dlb *f = dlb_fopen(fname, "r");
+    char line[BUFSZ];
+    winid w;
+
+    if (!f) {
+        if (complain)
+            pline("Cannot open \"%s\".", fname);
+        return;
+    }
+    w = trimui_create_nhwindow(NHW_TEXT);
+    while (dlb_fgets(line, sizeof line, f)) {
+        char *p, out[BUFSZ];
+        int o = 0;
+        line[strcspn(line, "\r\n")] = 0;
+        /* tabs to spaces */
+        for (p = line; *p && o < BUFSZ - 9; p++)
+            if (*p == '\t')
+                do
+                    out[o++] = ' ';
+                while (o % 8);
+            else
+                out[o++] = *p;
+        out[o] = 0;
+        trimui_putstr(w, 0, out);
+    }
+    dlb_fclose(f);
+    show_text_window(&wins[w]);
+    trimui_destroy_nhwindow(w);
+}
+
+/* ------------------------------------------------------------------ menus */
+static void trimui_start_menu(winid win)
+{
+    if (win < 0 || win >= MAXWIN)
+        return;
+    win_clear_items(&wins[win]);
+    wins[win].is_menu = 1;
+}
+
+static void trimui_add_menu(winid win, int glyph, const anything *id, CHAR_P ch, CHAR_P gch, int attr,
+                            const char *str, BOOLEAN_P preselected)
+{
+    TWin *w;
+    TuiItem *it;
+    int color = NO_COLOR, mattr = attr;
+
+    if (win < 0 || win >= MAXWIN)
+        return;
+    w = &wins[win];
+    it = win_add(w, str);
+    w->ids[w->n - 1] = *id;
+    it->selectable = id->a_void != 0;
+    it->accel = ch;
+    it->selected = preselected;
+    it->count = -1;
+    it->header = !it->selectable && (attr & (ATR_BOLD | ATR_INVERSE | ATR_ULINE));
+    if (it->selectable && iflags.use_menu_color && get_menu_coloring(str, &color, &mattr))
+        it->color = nh_color(color);
+    if (glyph != NO_GLYPH && it->selectable) {
+        int och, oc;
+        unsigned os;
+        (void) mapglyph(glyph, &och, &oc, &os, 0, 0, 0);
+        it->sym = och;
+        it->symcolor = nh_color(oc);
+    }
+    (void) gch;
+}
+
+static void trimui_end_menu(winid win, const char *prompt)
+{
+    if (win < 0 || win >= MAXWIN)
+        return;
+    if (wins[win].prompt)
+        free(wins[win].prompt), wins[win].prompt = 0;
+    if (prompt)
+        wins[win].prompt = tui_strdup(prompt);
+}
+
+/* letters for items NetHack gave none, as the tty port does */
+static void assign_letters(TWin *w)
+{
+    int i, next = 0;
+    static const char letters[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    for (i = 0; i < w->n; i++)
+        if (w->items[i].selectable && !w->items[i].accel && next < 52)
+            w->items[i].accel = letters[next++];
+}
+
+/* Y-menu (inventory) item: what to do with it */
+static struct obj *obj_by_letter(int c)
+{
+    struct obj *o;
+    for (o = invent; o; o = o->nobj)
+        if (o->invlet == c)
+            return o;
+    return 0;
+}
+
+typedef struct {
+    const char *label, *keys;
+} Act;
+
+static int item_actions(struct obj *o, Act *a)
+{
+    int n = 0;
+    boolean worn = (o->owornmask & (W_ARMOR | W_ACCESSORY)) != 0;
+
+    switch (o->oclass) {
+    case FOOD_CLASS: a[n++] = (Act){"Eat", "e"}; break;
+    case POTION_CLASS: a[n++] = (Act){"Quaff (drink)", "q"}; a[n++] = (Act){"Dip something into it", "#dip"}; break;
+    case SCROLL_CLASS:
+    case SPBOOK_CLASS: a[n++] = (Act){"Read", "r"}; break;
+    case WEAPON_CLASS:
+        if (o != uwep)
+            a[n++] = (Act){"Wield", "w"};
+        a[n++] = (Act){"Put in quiver", "Q"};
+        if (is_pick(o) || is_axe(o) || is_pole(o) || o->otyp == BULLWHIP)
+            a[n++] = (Act){"Apply", "a"};
+        break;
+    case ARMOR_CLASS: a[n++] = worn ? (Act){"Take off", "T"} : (Act){"Wear", "W"}; break;
+    case RING_CLASS:
+    case AMULET_CLASS: a[n++] = worn ? (Act){"Remove", "R"} : (Act){"Put on", "P"}; break;
+    case WAND_CLASS:
+        a[n++] = (Act){"Zap", "z"};
+        a[n++] = (Act){"Engrave with it", "E"};
+        a[n++] = (Act){"Break it (apply)", "a"};
+        break;
+    case TOOL_CLASS:
+        a[n++] = (Act){"Apply / use", "a"};
+        if (o->otyp == BLINDFOLD || o->otyp == TOWEL || o->otyp == LENSES)
+            a[n++] = worn ? (Act){"Remove", "R"} : (Act){"Put on", "P"};
+        if (is_weptool(o) && o != uwep)
+            a[n++] = (Act){"Wield", "w"};
+        if (Is_container(o))
+            a[n++] = (Act){"Tip out", "#tip"};
+        break;
+    case GEM_CLASS:
+        a[n++] = (Act){"Rub on it", "#rub"};
+        break;
+    }
+    if (!worn)
+        a[n++] = (Act){"Drop", "d"};
+    a[n++] = (Act){"Throw", "t"};
+    if (o->oartifact)
+        a[n++] = (Act){"Invoke", "#invoke"};
+    a[n++] = (Act){"Name / call", "#name"};
+    a[n++] = (Act){"Adjust letter", "#adjust"};
+    return n;
+}
+
+static int inv_custom(TuiList *L, const Tev *ev)
+{
+    struct obj *o;
+    Act acts[16];
+    TuiItem items[16];
+    TuiList P;
+    int n, i, r;
+    char title[BUFSZ];
+
+    if (ev->type != TEV_BTN || ev->btn != BI_A || !L->n)
+        return TL_NO;
+    if (!L->items[L->cursor].selectable || !(o = obj_by_letter(L->items[L->cursor].accel)))
+        return TL_HANDLED;
+    n = item_actions(o, acts);
+    memset(items, 0, sizeof items);
+    for (i = 0; i < n; i++) {
+        items[i].text = (char *) acts[i].label;
+        items[i].selectable = 1;
+    }
+    memset(&P, 0, sizeof P);
+    snprintf(title, sizeof title, "%c - %s", o->invlet, L->items[L->cursor].text);
+    P.title = title;
+    P.items = items;
+    P.n = n;
+    P.how = TUI_PICK_ONE;
+    P.hint = "A: do it   B: back";
+    r = tui_list_run(&P);
+    tui_input_flush();
+    if (r < 0)
+        return TL_HANDLED;
+    kq_clear();
+    send_keys(acts[r].keys);
+    kq_push(o->invlet);
+    L->result = 0;
+    return TL_EXIT;
+}
+
+static int trimui_select_menu(winid win, int how, menu_item **menu_list)
+{
+    TWin *w;
+    TuiList L;
+    int r, i, n = 0;
+
+    *menu_list = 0;
+    if (win < 0 || win >= MAXWIN || !wins[win].used)
+        return -1;
+    w = &wins[win];
+    if (!w->is_menu) {
+        show_text_window(w);
+        return how == PICK_NONE ? 0 : -1;
+    }
+    if (how != PICK_NONE)
+        assign_letters(w);
+    memset(&L, 0, sizeof L);
+    L.title = w->prompt;
+    L.items = w->items;
+    L.n = w->n;
+    L.how = how == PICK_ONE ? TUI_PICK_ONE : how == PICK_ANY ? TUI_PICK_ANY : TUI_PICK_NONE;
+    for (i = 0; i < w->n; i++)
+        if (w->items[i].selected && w->items[i].selectable) {
+            L.cursor = i;
+            break;
+        }
+    if (how == PICK_NONE && win == WIN_INVEN && program_state.in_moveloop) {
+        L.cursor_mode = 1;
+        L.custom = inv_custom;
+        L.hint = "A: use item   Up/Down: move   B: close";
+    } else if (how == PICK_ONE)
+        L.hint = "A: choose   B: cancel   L1/R1: page";
+    else if (how == PICK_ANY)
+        L.hint = "A: mark   START: done   X: all   Y: count   B: cancel";
+    else
+        L.hint = "Up/Down: scroll   L1/R1: page   A/B: close";
+    r = tui_list_run(&L);
+    tui_input_flush();
+    if (how == PICK_NONE)
+        return 0;
+    if (r < 0)
+        return -1;
+    if (how == PICK_ONE) {
+        *menu_list = (menu_item *) alloc(sizeof(menu_item));
+        (*menu_list)[0].item = w->ids[r];
+        (*menu_list)[0].count = -1L;
+        return 1;
+    }
+    for (i = 0; i < w->n; i++)
+        n += w->items[i].selectable && w->items[i].selected;
+    if (!n)
+        return 0;
+    *menu_list = (menu_item *) alloc(n * sizeof(menu_item));
+    n = 0;
+    for (i = 0; i < w->n; i++)
+        if (w->items[i].selectable && w->items[i].selected) {
+            (*menu_list)[n].item = w->ids[i];
+            (*menu_list)[n].count = w->items[i].count;
+            n++;
+        }
+    return n;
+}
+
+/* ------------------------------------------------------------------ popups of our own */
+static void controls_help(void)
+{
+    static char buf[40][BUFSZ];
+    char *lines[40];
+    int n = 0, i;
+    static const char *const fixed[] = {
+        "D-pad / stick    Move (press two directions for a diagonal)",
+        "B + direction    Run",
+        "A                Context action (see the top-right corner)",
+        "B                Cancel / escape",
+        "X                Command popup (all commands, by tab)",
+        "Y                Inventory (A on an item: use it)",
+        "SELECT           Message log",
+        "START / MENU     Game menu (save, zoom, tiles, options)",
+        "",
+        "Assigning buttons: open the command popup with X, move to",
+        "a command and press L1, R1, L2, R2, F1 or F2.",
+        "",
+        "Prompts: item lists, a direction prompt (A = here,",
+        "L1 = up <, R1 = down >), and an on-screen keyboard.",
+        "",
+        "Picking a place on the map (travel, look at...): the",
+        "d-pad moves the cursor, A picks, B cancels, L1/R1 jump",
+        "to monsters/objects, L2/R2 to stairs, X shows more.",
+        "",
+        "Assigned now:",
+    };
+    for (i = 0; i < (int) (sizeof fixed / sizeof fixed[0]); i++)
+        snprintf(buf[n++], BUFSZ, "%s", fixed[i]);
+    for (i = 0; i < HK_COUNT; i++) {
+        const TuiCmd *c = tui_cmd_find(tui_cfg.hotkey[i]);
+        snprintf(buf[n++], BUFSZ, "  %-3s  %s", tui_hk_names[i], c ? c->label : "(nothing)");
+    }
+    for (i = 0; i < n; i++)
+        lines[i] = buf[i];
+    tui_textview("Trimhack controls", lines, n);
+}
+
+static void cycle_zoom(int d)
+{
+    if (tiles_on())
+        tui_cfg.tzoom = (tui_cfg.tzoom + d + NTZOOM) % NTZOOM;
+    else
+        tui_cfg.zoom = (tui_cfg.zoom + d + tui_nzooms) % tui_nzooms;
+    tui_cfg_save();
+}
+
+/* runs a command from the list: queues its keys; 1 if NetHack gets keys */
+static int run_cmd(const TuiCmd *c)
+{
+    char k;
+    if (!c)
+        return 0;
+    if (TUI_INTERNAL(c)) {
+        if (!strcmp(c->keys, "!ctx")) {
+            (void) context_action(&k);
+            kq_push(k);
+            return 1;
+        }
+        if (!strcmp(c->keys, "!zoom"))
+            cycle_zoom(1);
+        else if (!strcmp(c->keys, "!zoomout"))
+            cycle_zoom(-1);
+        else if (!strcmp(c->keys, "!walls")) {
+            tui_cfg.boxwalls = !tui_cfg.boxwalls;
+            tui_cfg_save();
+        } else if (!strcmp(c->keys, "!tiles")) {
+            if (!tile_px)
+                tui_toast("No tiles found (nhtiles.bmp)");
+            else {
+                tui_cfg.tiles = !tui_cfg.tiles;
+                tui_cfg_save();
+            }
+        } else if (!strcmp(c->keys, "!controls"))
+            controls_help();
+        return 0;
+    }
+    send_keys(c->keys);
+    return 1;
+}
+
+/* the X popup */
+static char cmd_right[256][24];
+static TuiItem cmd_items[256];
+static int cmd_index[256];
+
+static void cmd_fill(TuiList *L)
+{
+    int i, n = 0, h;
+    for (i = 0; i < tui_ncmds && n < 256; i++) {
+        if (tui_cmds[i].cat != L->tab)
+            continue;
+        memset(&cmd_items[n], 0, sizeof cmd_items[n]);
+        cmd_items[n].text = (char *) tui_cmds[i].label;
+        cmd_items[n].selectable = 1;
+        cmd_right[n][0] = 0;
+        for (h = 0; h < HK_COUNT; h++)
+            if (!strcmp(tui_cfg.hotkey[h], tui_cmds[i].id)) {
+                if (cmd_right[n][0])
+                    strncat(cmd_right[n], " ", sizeof cmd_right[n] - strlen(cmd_right[n]) - 1);
+                strncat(cmd_right[n], tui_hk_names[h], sizeof cmd_right[n] - strlen(cmd_right[n]) - 1);
+            }
+        cmd_items[n].right = cmd_right[n][0] ? cmd_right[n] : NULL;
+        cmd_index[n] = i;
+        n++;
+    }
+    L->items = cmd_items;
+    L->n = n;
+}
+
+static int cmd_custom(TuiList *L, const Tev *ev)
+{
+    int h;
+    if (ev->type != TEV_BTN)
+        return TL_NO;
+    if (ev->btn == BI_X) {
+        L->result = -1;
+        return TL_EXIT;
+    }
+    for (h = 0; h < HK_COUNT; h++)
+        if (ev->btn == tui_hk_button[h] && L->n) {
+            const TuiCmd *c = &tui_cmds[cmd_index[L->cursor]];
+            char msg[96];
+            snprintf(tui_cfg.hotkey[h], sizeof tui_cfg.hotkey[h], "%s", c->id);
+            tui_cfg_save();
+            cmd_fill(L);
+            snprintf(msg, sizeof msg, "%s = %s", tui_hk_names[h], c->label);
+            tui_toast(msg);
+            return TL_HANDLED;
+        }
+    return TL_NO;
+}
+
+static int last_cmd_tab;
+static int command_popup(void)
+{
+    TuiList L;
+    int r;
+    memset(&L, 0, sizeof L);
+    L.title = "Commands";
+    L.tabs = tui_cat_names;
+    L.ntabs = tui_ncats;
+    L.tab = last_cmd_tab;
+    L.how = TUI_PICK_ONE;
+    L.custom = cmd_custom;
+    L.on_tab = cmd_fill;
+    L.hint = "A: run   Left/Right: tab   L1 R1 L2 R2 F1 F2: put on that button";
+    cmd_fill(&L);
+    r = tui_list_run(&L);
+    last_cmd_tab = L.tab;
+    tui_toast_text[0] = 0;
+    tui_input_flush();
+    if (r < 0)
+        return 0;
+    return run_cmd(&tui_cmds[cmd_index[r]]);
+}
+
+static int game_menu(void)
+{
+    static const char *const labels[] = {
+        "Resume", "Save and exit", "Controls and buttons", "Map zoom in", "Map zoom out",
+        "Switch tiles / text", "Line-drawn walls (text)", "Message log", "NetHack options",
+        "NetHack help", "Quit game (no save)",
+    };
+    static const char *const ids[] = {
+        "", "save", "controls", "zoom", "zoomout", "tiles", "walls", "msglog", "options", "help", "quit",
+    };
+    TuiItem items[16];
+    TuiList L;
+    int i, r;
+    char title[64];
+
+    memset(items, 0, sizeof items);
+    for (i = 0; i < (int) (sizeof labels / sizeof labels[0]); i++) {
+        items[i].text = (char *) labels[i];
+        items[i].selectable = 1;
+    }
+    items[5].right = tiles_on() ? "tiles" : "text";
+    items[6].right = tui_cfg.boxwalls ? "on" : "off";
+    memset(&L, 0, sizeof L);
+    snprintf(title, sizeof title, "Trimhack %s (NetHack 3.6.7)", TRIMHACK_VERSION);
+    L.title = title;
+    L.items = items;
+    L.n = i;
+    L.how = TUI_PICK_ONE;
+    L.hint = "A: choose   B: back";
+    r = tui_list_run(&L);
+    tui_input_flush();
+    if (r <= 0)
+        return 0;
+    return run_cmd(tui_cmd_find(ids[r]));
+}
+
+/* getpos: the X popup there */
+static int getpos_popup(void)
+{
+    static const char *const labels[] = {
+        "Pick this spot (.)", "Next monster (m)", "Previous monster (M)", "Next object (o)",
+        "Previous object (O)", "Next door (d)", "Next interesting thing (a)", "Stairs up (<)",
+        "Stairs down (>)", "Altar (_)", "Back to me (@)", "Help (?)",
+    };
+    static const char keys[] = ".mMoOda<>_@?";
+    TuiItem items[16];
+    TuiList L;
+    int i, r;
+    memset(items, 0, sizeof items);
+    for (i = 0; i < (int) (sizeof labels / sizeof labels[0]); i++) {
+        items[i].text = (char *) labels[i];
+        items[i].selectable = 1;
+    }
+    memset(&L, 0, sizeof L);
+    L.title = "Pick a position";
+    L.items = items;
+    L.n = i;
+    L.how = TUI_PICK_ONE;
+    L.hint = "A: choose   B: back";
+    r = tui_list_run(&L);
+    tui_input_flush();
+    return r < 0 ? 0 : keys[r];
+}
+
+static void message_log(void)
+{
+    char **lines;
+    TuiItem *items;
+    TuiList L;
+    int i;
+
+    if (!hist_n) {
+        tui_toast("No messages yet");
+        return;
+    }
+    lines = (char **) alloc(hist_n * sizeof *lines);
+    items = (TuiItem *) alloc(hist_n * sizeof *items);
+    memset(items, 0, hist_n * sizeof *items);
+    for (i = 0; i < hist_n; i++)
+        items[i].text = (char *) hist_get(i);
+    memset(&L, 0, sizeof L);
+    L.title = "Message log";
+    L.items = items;
+    L.n = hist_n;
+    L.how = TUI_PICK_NONE;
+    L.top = hist_n; /* the newest at the bottom */
+    L.hint = "Up/Down: scroll   L1/R1: page   A/B: close";
+    {
+        /* tui_list_run keeps top in range; start at the end */
+        L.cursor = 0;
+    }
+    tui_list_run(&L);
+    free(items);
+    free(lines);
+}
+
+/* ------------------------------------------------------------------ key input */
+static const char dirkeys[8] = {'k', 'u', 'l', 'n', 'j', 'b', 'h', 'y'};
+
+static int get_key(void)
+{
+    Tev ev;
+    int k, h;
+
+    if ((k = kq_pop()) >= 0)
+        return k;
+    if (program_state.done_hup)
+        return '\033';
+    input_starts();
+    tui_input_flush();
+    for (;;) {
+        show_cursor = TRUE;
+        draw_scene_cursor();
+        if (trimui_in_getpos)
+            tui_hintbar("Move: d-pad   A: pick   B: cancel   L1/R1: monsters/objects   L2/R2: < >   X: more");
+        tui_present();
+        if (!tui_wait(&ev, -1))
+            continue;
+        tui_toast_text[0] = 0;
+        switch (ev.type) {
+        case TEV_QUIT:
+            show_cursor = FALSE;
+            hangup(SIGHUP);
+            return '\033';
+        case TEV_DIR:
+            show_cursor = FALSE;
+            k = dirkeys[ev.dir];
+            if (tui_held(BI_B))
+                k = toupper(k); /* run, or in getpos: move 8 */
+            return k;
+        case TEV_KEY:
+            show_cursor = FALSE;
+            return ev.key;
+        case TEV_BTN:
+            break;
+        default:
+            continue;
+        }
+        if (trimui_in_getpos) {
+            switch (ev.btn) {
+            case BI_A: k = '.'; break;
+            case BI_B: case BI_MENU: k = '\033'; break;
+            case BI_X: k = getpos_popup(); break;
+            case BI_Y: k = '@'; break;
+            case BI_L1: k = 'm'; break;
+            case BI_R1: k = 'o'; break;
+            case BI_L2: k = '<'; break;
+            case BI_R2: k = '>'; break;
+            case BI_SELECT: k = '?'; break;
+            default: k = 0;
+            }
+            if (k) {
+                show_cursor = FALSE;
+                return k;
+            }
+            continue;
+        }
+        switch (ev.btn) {
+        case BI_A: {
+            char c;
+            (void) context_action(&c);
+            show_cursor = FALSE;
+            return c;
+        }
+        case BI_B:
+            continue; /* B alone does nothing here: it is the run button */
+        case BI_X:
+            if (command_popup() && (k = kq_pop()) >= 0) {
+                show_cursor = FALSE;
+                return k;
+            }
+            continue;
+        case BI_Y:
+            show_cursor = FALSE;
+            return 'i';
+        case BI_SELECT:
+            message_log();
+            continue;
+        case BI_START:
+        case BI_MENU:
+            if (game_menu() && (k = kq_pop()) >= 0) {
+                show_cursor = FALSE;
+                return k;
+            }
+            continue;
+        }
+        for (h = 0; h < HK_COUNT; h++)
+            if (ev.btn == tui_hk_button[h]) {
+                if (run_cmd(tui_cmd_find(tui_cfg.hotkey[h])) && (k = kq_pop()) >= 0) {
+                    show_cursor = FALSE;
+                    return k;
+                }
+                break;
+            }
+    }
+}
+
+static int trimui_nhgetch(void)
+{
+    int k = get_key();
+    return k == 0 ? '\033' : k;
+}
+
+static int trimui_nh_poskey(int *x, int *y, int *mod)
+{
+    *x = *y = *mod = 0;
+    return trimui_nhgetch();
+}
+
+/* ------------------------------------------------------------------ prompts */
+/* "In what direction?" */
+static char ask_direction(const char *query)
+{
+    Tev ev;
+    tui_input_flush();
+    for (;;) {
+        draw_scene_cursor();
+        {
+            int s = UI_SIZE_TITLE, w = tui_text_w(s, query) + 40, x = (tui_W - w) / 2, y = msg_h() + 30;
+            tui_panel(x, y, w, tui_line(s) + 16);
+            tui_text(x + 20, y + 8, s, query, COL_TITLE);
+        }
+        tui_hintbar("D-pad: direction   A: here (.)   L1: up (<)   R1: down (>)   B: cancel");
+        tui_present();
+        if (!tui_wait(&ev, -1))
+            continue;
+        if (ev.type == TEV_QUIT)
+            return '\033';
+        if (ev.type == TEV_DIR)
+            return dirkeys[ev.dir];
+        if (ev.type == TEV_KEY)
+            return (char) ev.key;
+        if (ev.type == TEV_BTN)
+            switch (ev.btn) {
+            case BI_A: return '.';
+            case BI_L1: case BI_L2: return '<';
+            case BI_R1: case BI_R2: return '>';
+            case BI_B: case BI_MENU: case BI_SELECT: return '\033';
+            }
+    }
+}
+
+/* parses "[$a-cf or ?*]" into the letters it offers */
+static int parse_choices(const char *query, char *out, int max, char *title, int tmax)
+{
+    const char *lb = strrchr(query, '['), *rb, *p;
+    int n = 0;
+
+    if (!lb || !(rb = strchr(lb, ']')))
+        return 0;
+    snprintf(title, tmax, "%.*s", (int) (lb - query), query);
+    for (p = lb + 1; p < rb && n < max - 1; p++) {
+        if (*p == ' ')
+            continue;
+        if (!strncmp(p, "or", 2) && (p[2] == ' ' || p[2] == '?' || p[2] == '*')) {
+            p++;
+            continue;
+        }
+        if (p[1] == '-' && p + 2 < rb && isalpha((uchar) p[0]) && isalpha((uchar) p[2])) {
+            char c;
+            for (c = p[0]; c <= p[2] && n < max - 1; c++)
+                out[n++] = c;
+            p += 2;
+            continue;
+        }
+        if (!index(out, *p) || n == 0)
+            out[n++] = *p;
+    }
+    out[n] = 0;
+    return n;
+}
+
+static char pick_item(const char *query, const char *letters)
+{
+    TuiItem items[80];
+    char texts[80][BUFSZ], title[BUFSZ];
+    TuiList L;
+    int i, n = 0, r;
+    char dummy[80];
+
+    parse_choices(query, dummy, sizeof dummy, title, sizeof title);
+    memset(items, 0, sizeof items);
+    for (i = 0; letters[i] && n < 80; i++) {
+        char c = letters[i];
+        struct obj *o = obj_by_letter(c);
+        if (c == '?' )
+            continue; /* the list is already here */
+        if (c == '*')
+            snprintf(texts[n], BUFSZ, "Choose from everything I carry...");
+        else if (c == '-')
+            snprintf(texts[n], BUFSZ, "Nothing / bare hands");
+        else if (o) {
+            snprintf(texts[n], BUFSZ, "%s", doname(o));
+            {
+                int oc, och;
+                unsigned os;
+                (void) mapglyph(obj_to_glyph(o, rn2_on_display_rng), &och, &oc, &os, 0, 0, 0);
+                items[n].sym = och;
+                items[n].symcolor = nh_color(oc);
+            }
+        } else if (isalpha((uchar) c))
+            continue; /* a letter with nothing on it */
+        else
+            snprintf(texts[n], BUFSZ, "%c", c);
+        items[n].text = texts[n];
+        items[n].accel = c;
+        items[n].selectable = 1;
+        if (o && iflags.use_menu_color) {
+            int col = NO_COLOR, at = 0;
+            if (get_menu_coloring(texts[n], &col, &at))
+                items[n].color = nh_color(col);
+        }
+        items[n].data = c;
+        n++;
+    }
+    if (!n)
+        return '\033';
+    memset(&L, 0, sizeof L);
+    L.title = title;
+    L.items = items;
+    L.n = n;
+    L.how = TUI_PICK_ONE;
+    L.hint = "A: choose   B: cancel";
+    r = tui_list_run(&L);
+    tui_input_flush();
+    return r < 0 ? '\033' : (char) items[r].data;
+}
+
+static char trimui_yn_function(const char *query, const char *resp, CHAR_P def)
+{
+    char res, choices[BUFSZ], title[BUFSZ], letters[80], hbuf[BUFSZ * 2];
+    int k;
+
+    if ((k = kq_pop()) >= 0) {
+        res = (char) k;
+        goto done;
+    }
+    if (program_state.done_hup)
+        return resp && index(resp, 'q') ? 'q' : resp && index(resp, 'n') ? 'n' : '\033';
+    input_starts();
+    if (resp) {
+        const char *labels[32];
+        char keys[33];
+        int n = 0, i, d = 0;
+        char *e;
+        snprintf(choices, sizeof choices, "%s", resp);
+        if ((e = index(choices, '\033')) != 0)
+            *e = 0;
+        for (i = 0; choices[i] && n < 32; i++) {
+            char c = choices[i];
+            static char single[32][2];
+            switch (c) {
+            case 'y': labels[n] = "Yes"; break;
+            case 'n': labels[n] = "No"; break;
+            case 'q': labels[n] = "Cancel"; break;
+            case 'a': labels[n] = "All"; break;
+            case '#': continue;
+            default:
+                single[n][0] = c, single[n][1] = 0;
+                labels[n] = single[n];
+            }
+            if (c == def)
+                d = n;
+            keys[n++] = c;
+        }
+        keys[n] = 0;
+        i = tui_choice(query, labels, keys, n, d);
+        if (i < 0)
+            res = index(choices, 'q') ? 'q' : index(choices, 'n') ? 'n' : def ? def : '\033';
+        else
+            res = keys[i];
+    } else if (strstri(query, "direction")) {
+        res = ask_direction(query);
+    } else if (parse_choices(query, letters, sizeof letters, title, sizeof title)) {
+        res = pick_item(query, letters);
+    } else {
+        char buf[BUFSZ] = "";
+        res = tui_osk(query, buf, 2, NULL) && buf[0] ? buf[0] : '\033';
+    }
+done:
+    tui_input_flush();
+    snprintf(hbuf, sizeof hbuf, "%s %c", query, res == '\033' ? ' ' : res);
+    hist_add(hbuf);
+    return res;
+}
+
+static void trimui_getlin(const char *query, char *bufp)
+{
+    char buf[BUFSZ] = "", hbuf[BUFSZ * 2];
+    const char *quick = (strstri(query, "write") || strstri(query, "engrave")) ? "Elbereth" : NULL;
+
+    if (program_state.done_hup) {
+        Strcpy(bufp, "\033");
+        return;
+    }
+    input_starts();
+    if (!tui_osk(query, buf, BUFSZ - 1, quick))
+        Strcpy(bufp, "\033");
+    else
+        Strcpy(bufp, buf);
+    tui_input_flush();
+    snprintf(hbuf, sizeof hbuf, "%s %s", query, bufp[0] == '\033' ? "" : bufp);
+    hist_add(hbuf);
+}
+
+static int trimui_get_ext_cmd(void)
+{
+    TuiItem items[200];
+    int idx[200], n = 0, i, r;
+    TuiList L;
+
+    if (pending_ext) {
+        const char *want = pending_ext;
+        pending_ext = 0;
+        for (i = 0; extcmdlist[i].ef_txt; i++)
+            if (!strcmp(extcmdlist[i].ef_txt, want))
+                return i;
+        return -1;
+    }
+    memset(items, 0, sizeof items);
+    for (i = 0; extcmdlist[i].ef_txt && n < 200; i++) {
+        if ((extcmdlist[i].flags & CMD_NOT_AVAILABLE) || ((extcmdlist[i].flags & WIZMODECMD) && !wizard))
+            continue;
+        if (!strcmp(extcmdlist[i].ef_txt, "#") || !strcmp(extcmdlist[i].ef_txt, "?"))
+            continue;
+        items[n].text = (char *) extcmdlist[i].ef_txt;
+        items[n].right = extcmdlist[i].ef_desc;
+        items[n].selectable = 1;
+        idx[n++] = i;
+    }
+    memset(&L, 0, sizeof L);
+    L.title = "Extended command";
+    L.items = items;
+    L.n = n;
+    L.how = TUI_PICK_ONE;
+    L.hint = "A: run   B: cancel   L1/R1: page";
+    r = tui_list_run(&L);
+    tui_input_flush();
+    return r < 0 ? -1 : idx[r];
+}
+
+static int trimui_doprev_message(void)
+{
+    message_log();
+    return 0;
+}
+
+/* ------------------------------------------------------------------ status */
+static void trimui_status_init(void)
+{
+    int i;
+    genl_status_init();
+    for (i = 0; i < MAXBLSTATS; i++)
+        st_val[i][0] = 0, st_color[i] = NO_COLOR;
+    for (i = 0; i < BL_MASK_BITS; i++)
+        st_condcolor[i] = NO_COLOR;
+}
+
+static void trimui_status_update(int fld, genericptr_t ptr, int chg, int percent, int color,
+                                 unsigned long *colormasks)
+{
+    char *text = (char *) ptr, goldbuf[40], buf[BUFSZ];
+    const char *fmt;
+    char *p;
+    int i, c;
+
+    (void) chg;
+    if (fld == BL_FLUSH || fld == BL_RESET) {
+        if (gfx_up && fld == BL_RESET)
+            refresh_screen();
+        return;
+    }
+    if (fld < 0 || fld >= MAXBLSTATS)
+        return;
+    if (fld == BL_CONDITION) {
+        st_cond = *(long *) ptr;
+        for (i = 0; i < BL_MASK_BITS; i++) {
+            st_condcolor[i] = NO_COLOR;
+            if (colormasks)
+                for (c = 0; c < CLR_MAX; c++)
+                    if (colormasks[c] & (1UL << i))
+                        st_condcolor[i] = c;
+        }
+        return;
+    }
+    if (fld == BL_GOLD)
+        text = decode_mixed(goldbuf, text);
+    fmt = status_fieldfmt[fld] ? status_fieldfmt[fld] : "%s";
+    snprintf(buf, sizeof buf, fmt, text);
+    for (p = buf; *p == ' '; p++)
+        ;
+    snprintf(st_val[fld], BUFSZ, "%s", p);
+    for (p = eos(st_val[fld]); p > st_val[fld] && p[-1] == ' ';)
+        *--p = 0;
+    st_color[fld] = color & 0xFF;
+    (void) percent;
+    if (fld == BL_HP)
+        st_raw_hp = atol(text);
+    if (fld == BL_HPMAX)
+        st_raw_hpmax = atol(text);
+    if (fld == BL_HP || fld == BL_HPMAX)
+        st_hp_pct = st_raw_hpmax > 0 ? (int) (st_raw_hp * 100 / st_raw_hpmax) : 100;
+}
+
+/* ------------------------------------------------------------------ the rest */
+static void trimui_print_glyph(winid win, XCHAR_P x, XCHAR_P y, int glyph, int bkglyph)
+{
+    int ch, color;
+    unsigned special;
+    (void) win;
+    (void) bkglyph;
+    if (x < 0 || x >= COLNO || y < 0 || y >= ROWNO)
+        return;
+    (void) mapglyph(glyph, &ch, &color, &special, x, y, 0);
+    mapc[x][y].glyph = glyph;
+    mapc[x][y].ch = ch;
+    mapc[x][y].color = color;
+    mapc[x][y].special = special;
+}
+
+static void trimui_raw_print(const char *str)
+{
+    fprintf(stderr, "%s\n", str);
+    if (gfx_up && str && *str) {
+        hist_add(str);
+        message(str);
+        refresh_screen();
+    }
+}
+
+static void trimui_raw_print_bold(const char *str)
+{
+    trimui_raw_print(str);
+}
+
+static void trimui_nhbell(void)
+{
+}
+
+static void trimui_number_pad(int state)
+{
+    (void) state;
+}
+
+static void trimui_delay_output(void)
+{
+    if (!gfx_up)
+        return;
+    refresh_screen();
+    SDL_Delay(35);
+}
+
+static void trimui_mark_synch(void)
+{
+    refresh_screen();
+}
+
+static void trimui_wait_synch(void)
+{
+    refresh_screen();
+}
+
+#ifdef CLIPPING
+static void trimui_cliparound(int x, int y)
+{
+    (void) x;
+    (void) y; /* the map follows the cursor by itself */
+}
+#endif
+
+static void trimui_get_nh_event(void)
+{
+}
+
+static void trimui_update_inventory(void)
+{
+}
+
+static void trimui_suspend_nhwindows(const char *s)
+{
+    (void) s;
+}
+
+static void trimui_resume_nhwindows(void)
+{
+}
+
+static void trimui_start_screen(void)
+{
+}
+
+static void trimui_end_screen(void)
+{
+}
+
+static char *trimui_getmsghistory(BOOLEAN_P init)
+{
+    static int at;
+    if (init)
+        at = 0;
+    if (at < hist_n)
+        return (char *) hist_get(at++);
+    return (char *) 0;
+}
+
+static void trimui_putmsghistory(const char *msg, BOOLEAN_P restoring)
+{
+    (void) restoring;
+    if (msg)
+        hist_add(msg);
+}
+
+static void trimui_outrip(winid w, int how, time_t when)
+{
+    genl_outrip(w, how, when);
+}
+
+static void on_sigterm(int sig)
+{
+    (void) sig;
+    hangup(SIGHUP); /* NetHack saves the game */
+}
+
+static void trimui_init_nhwindows(int *argcp, char **argv)
+{
+    (void) argcp;
+    (void) argv;
+    tui_cfg_load();
+    if (!tui_gfx_init()) {
+        fprintf(stderr, "trimhack: no screen\n");
+        nh_terminate(EXIT_FAILURE);
+    }
+    tui_input_init();
+    load_tiles();
+    gfx_up = TRUE;
+    {
+        int x, y;
+        for (x = 0; x < COLNO; x++)
+            for (y = 0; y < ROWNO; y++)
+                mapc[x][y].glyph = NO_GLYPH, mapc[x][y].ch = ' ';
+    }
+    signal(SIGTERM, on_sigterm);
+    iflags.window_inited = TRUE;
+    iflags.num_pad = FALSE;
+    refresh_screen();
+}
+
+static void trimui_exit_nhwindows(const char *str)
+{
+    int i;
+    if (str && *str)
+        fprintf(stderr, "%s\n", str);
+    for (i = 0; i < MAXWIN; i++)
+        if (wins[i].used && (wins[i].type == NHW_MENU || wins[i].type == NHW_TEXT))
+            trimui_destroy_nhwindow(i);
+    if (gfx_up) {
+        tui_cfg_save();
+        tui_gfx_quit();
+        gfx_up = FALSE;
+    }
+    iflags.window_inited = FALSE;
+}
+
+/* ------------------------------------------------------------------ name and character */
+static int list_saves(char names[][PL_NSIZ], int max)
+{
+    DIR *d = opendir("save");
+    struct dirent *e;
+    int n = 0;
+    char pre[16];
+
+    if (!d)
+        return 0;
+    snprintf(pre, sizeof pre, "%d", (int) getuid());
+    while ((e = readdir(d)) != 0 && n < max) {
+        const char *nm = e->d_name;
+        if (strncmp(nm, pre, strlen(pre)) || !nm[strlen(pre)])
+            continue;
+        nm += strlen(pre);
+        if (strchr(nm, '.'))
+            continue; /* not a save (e.g. .bak) */
+        snprintf(names[n++], PL_NSIZ, "%s", nm);
+    }
+    closedir(d);
+    return n;
+}
+
+static void trimui_askname(void)
+{
+    char saves[20][PL_NSIZ], buf[BUFSZ];
+    int n = list_saves(saves, 20), i, r;
+
+    if (n) {
+        TuiItem items[24];
+        char texts[24][BUFSZ];
+        TuiList L;
+        memset(items, 0, sizeof items);
+        for (i = 0; i < n; i++) {
+            snprintf(texts[i], BUFSZ, "Continue as %s", saves[i]);
+            items[i].text = texts[i];
+            items[i].selectable = 1;
+        }
+        items[n].text = (char *) "New game";
+        items[n].selectable = 1;
+        items[n + 1].text = (char *) "Exit";
+        items[n + 1].selectable = 1;
+        memset(&L, 0, sizeof L);
+        L.title = "Welcome to Trimhack";
+        L.items = items;
+        L.n = n + 2;
+        L.how = TUI_PICK_ONE;
+        L.hint = "A: choose";
+        r = tui_list_run(&L);
+        tui_input_flush();
+        if (r == n + 1 || (r < 0 && program_state.done_hup)) {
+            trimui_exit_nhwindows((char *) 0);
+            nh_terminate(EXIT_SUCCESS);
+        }
+        if (r >= 0 && r < n) {
+            snprintf(plname, PL_NSIZ, "%s", saves[r]);
+            snprintf(tui_cfg.lastname, sizeof tui_cfg.lastname, "%s", plname);
+            tui_cfg_save();
+            return;
+        }
+    }
+    snprintf(buf, sizeof buf, "%s", tui_cfg.lastname[0] ? tui_cfg.lastname : "Hero");
+    if (!tui_osk("Who are you?", buf, PL_NSIZ - 1, NULL) || !buf[0])
+        snprintf(buf, sizeof buf, "%s", tui_cfg.lastname[0] ? tui_cfg.lastname : "Hero");
+    tui_input_flush();
+    snprintf(plname, PL_NSIZ, "%s", buf);
+    snprintf(tui_cfg.lastname, sizeof tui_cfg.lastname, "%s", plname);
+    tui_cfg_save();
+}
+
+/* a list of choices for one part of the character; -1 cancelled */
+static int pick_part(const char *title, const char **names, const int *ok, int n)
+{
+    TuiItem items[40];
+    int map[40], m = 0, i, r;
+    TuiList L;
+    memset(items, 0, sizeof items);
+    for (i = 0; i < n; i++)
+        if (ok[i]) {
+            items[m].text = (char *) names[i];
+            items[m].selectable = 1;
+            map[m++] = i;
+        }
+    if (m == 1)
+        return map[0];
+    items[m].text = (char *) "Random";
+    items[m].selectable = 1;
+    map[m++] = ROLE_RANDOM;
+    memset(&L, 0, sizeof L);
+    L.title = title;
+    L.items = items;
+    L.n = m;
+    L.how = TUI_PICK_ONE;
+    L.hint = "A: choose   B: start over";
+    r = tui_list_run(&L);
+    tui_input_flush();
+    return r < 0 ? -2 - 1000 : map[r];
+}
+
+static void bail_out(void)
+{
+    clearlocks();
+    trimui_exit_nhwindows((char *) 0);
+    nh_terminate(EXIT_SUCCESS);
+}
+
+static void trimui_player_selection(void)
+{
+    static const char *const first[] = {"Pick for me", "Let me choose", "Exit"};
+    const char *names[40];
+    int ok[40], i, r, chosen = 0;
+
+again:
+    rigid_role_checks();
+    if (flags.initrole < 0 || flags.initrace < 0 || flags.initgend < 0 || flags.initalign < 0) {
+        r = tui_choice("Shall I pick your character's role, race, gender and alignment?", first, "ynq", 3, 0);
+        if (r == 2 || r < 0)
+            bail_out();
+        if (r == 0) {
+            if (flags.initrole == ROLE_NONE)
+                flags.initrole = ROLE_RANDOM;
+            if (flags.initrace == ROLE_NONE)
+                flags.initrace = ROLE_RANDOM;
+            if (flags.initgend == ROLE_NONE)
+                flags.initgend = ROLE_RANDOM;
+            if (flags.initalign == ROLE_NONE)
+                flags.initalign = ROLE_RANDOM;
+        } else
+            chosen = 1;
+    }
+    /* role */
+    if (flags.initrole == ROLE_NONE) {
+        for (i = 0; roles[i].name.m; i++) {
+            names[i] = (flags.initgend == 1 && roles[i].name.f) ? roles[i].name.f : roles[i].name.m;
+            ok[i] = ok_role(i, flags.initrace, flags.initgend, flags.initalign);
+        }
+        r = pick_part("Pick a role", names, ok, i);
+        if (r < -1000)
+            goto restart;
+        flags.initrole = r;
+    }
+    if (flags.initrole == ROLE_RANDOM) {
+        flags.initrole = pick_role(flags.initrace, flags.initgend, flags.initalign, PICK_RANDOM);
+        if (flags.initrole < 0)
+            flags.initrole = randrole(FALSE);
+    }
+    /* race */
+    if (flags.initrace == ROLE_NONE) {
+        for (i = 0; races[i].noun; i++) {
+            names[i] = races[i].noun;
+            ok[i] = ok_race(flags.initrole, i, flags.initgend, flags.initalign);
+        }
+        r = pick_part("Pick a race", names, ok, i);
+        if (r < -1000)
+            goto restart;
+        flags.initrace = r;
+    }
+    if (flags.initrace == ROLE_RANDOM || !validrace(flags.initrole, flags.initrace)) {
+        flags.initrace = pick_race(flags.initrole, flags.initgend, flags.initalign, PICK_RANDOM);
+        if (flags.initrace < 0)
+            flags.initrace = randrace(flags.initrole);
+    }
+    /* gender */
+    if (flags.initgend == ROLE_NONE) {
+        for (i = 0; i < ROLE_GENDERS; i++) {
+            names[i] = genders[i].adj;
+            ok[i] = ok_gend(flags.initrole, flags.initrace, i, flags.initalign);
+        }
+        r = pick_part("Pick a gender", names, ok, i);
+        if (r < -1000)
+            goto restart;
+        flags.initgend = r;
+    }
+    if (flags.initgend == ROLE_RANDOM || !validgend(flags.initrole, flags.initrace, flags.initgend)) {
+        flags.initgend = pick_gend(flags.initrole, flags.initrace, flags.initalign, PICK_RANDOM);
+        if (flags.initgend < 0)
+            flags.initgend = randgend(flags.initrole, flags.initrace);
+    }
+    /* alignment */
+    if (flags.initalign == ROLE_NONE) {
+        for (i = 0; i < ROLE_ALIGNS; i++) {
+            names[i] = aligns[i].adj;
+            ok[i] = ok_align(flags.initrole, flags.initrace, flags.initgend, i);
+        }
+        r = pick_part("Pick an alignment", names, ok, i);
+        if (r < -1000)
+            goto restart;
+        flags.initalign = r;
+    }
+    if (flags.initalign == ROLE_RANDOM || !validalign(flags.initrole, flags.initrace, flags.initalign)) {
+        flags.initalign = pick_align(flags.initrole, flags.initrace, flags.initgend, PICK_RANDOM);
+        if (flags.initalign < 0)
+            flags.initalign = randalign(flags.initrole, flags.initrace);
+    }
+    {
+        static const char *const conf[] = {"Play", "Start over", "Exit"};
+        char q[BUFSZ];
+        const char *rn = (flags.initgend == 1 && roles[flags.initrole].name.f) ? roles[flags.initrole].name.f
+                                                                                 : roles[flags.initrole].name.m;
+        snprintf(q, sizeof q, "%s the %s %s %s %s", plname, aligns[flags.initalign].adj,
+                 genders[flags.initgend].adj, races[flags.initrace].adj, rn);
+        r = tui_choice(q, conf, "ynq", 3, 0);
+        if (r == 2)
+            bail_out();
+        if (r != 0)
+            goto restart;
+    }
+    (void) chosen;
+    return;
+restart:
+    flags.initrole = flags.initrace = flags.initgend = flags.initalign = ROLE_NONE;
+    goto again;
+}
+
+static char trimui_message_menu(CHAR_P let, int how, const char *mesg)
+{
+    return genl_message_menu(let, how, mesg);
+}
+
+static void trimui_putmixed(winid w, int attr, const char *str)
+{
+    genl_putmixed(w, attr, str);
+}
+
+/* ------------------------------------------------------------------ the procs */
+struct window_procs trimui_procs = {
+    "trimui",
+    WC_COLOR | WC_HILITE_PET | WC_INVERSE,
+    WC2_HILITE_STATUS | WC2_FLUSH_STATUS | WC2_RESET_STATUS | WC2_SUPPRESS_HIST,
+    { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 },
+    trimui_init_nhwindows, trimui_player_selection, trimui_askname, trimui_get_nh_event,
+    trimui_exit_nhwindows, trimui_suspend_nhwindows, trimui_resume_nhwindows, trimui_create_nhwindow,
+    trimui_clear_nhwindow, trimui_display_nhwindow, trimui_destroy_nhwindow, trimui_curs, trimui_putstr,
+    trimui_putmixed, trimui_display_file, trimui_start_menu, trimui_add_menu, trimui_end_menu,
+    trimui_select_menu, trimui_message_menu, trimui_update_inventory, trimui_mark_synch,
+    trimui_wait_synch,
+#ifdef CLIPPING
+    trimui_cliparound,
+#endif
+#ifdef POSITIONBAR
+    0,
+#endif
+    trimui_print_glyph, trimui_raw_print, trimui_raw_print_bold, trimui_nhgetch, trimui_nh_poskey,
+    trimui_nhbell, trimui_doprev_message, trimui_yn_function, trimui_getlin, trimui_get_ext_cmd,
+    trimui_number_pad, trimui_delay_output,
+#ifdef CHANGE_COLOR
+    0, 0,
+#ifdef MAC
+    0, 0,
+#endif
+    0,
+#endif
+    trimui_start_screen, trimui_end_screen, trimui_outrip, genl_preference_update,
+    trimui_getmsghistory, trimui_putmsghistory, trimui_status_init, genl_status_finish,
+    genl_status_enablefield, trimui_status_update, genl_can_suspend_no,
+};

@@ -1,0 +1,84 @@
+diff -ruN a/include/config.h b/include/config.h
+--- a/include/config.h	2026-12-01 12:20:41.258959674 +0000
++++ b/include/config.h	2026-12-01 12:20:51.644451384 +0000
+@@ -261,7 +261,8 @@
+  *
+  */
+ 
+-#if defined(UNIX) && !defined(ZLIB_COMP) && !defined(COMPRESS)
++#if defined(UNIX) && !defined(ZLIB_COMP) && !defined(COMPRESS) \
++    && !defined(TRIMUI_GRAPHICS)
+ /* path and file name extension for compression program */
+ #define COMPRESS "/usr/bin/compress" /* Lempel-Ziv compression */
+ #define COMPRESS_EXTENSION ".Z"      /* compress's extension */
+diff -ruN a/src/do_name.c b/src/do_name.c
+--- a/src/do_name.c	2026-12-01 12:20:41.279484336 +0000
++++ b/src/do_name.c	2026-12-01 12:20:51.644145426 +0000
+@@ -625,8 +625,31 @@
+     return (pick_cnt > 0);
+ }
+ 
++#ifdef TRIMUI_GRAPHICS
++/* trimui: lets the window port know the game is picking a map position */
++int trimui_in_getpos = 0;
++static int FDECL(getpos_core, (coord *, BOOLEAN_P, const char *));
++
++int
++getpos(ccp, force, goal)
++coord *ccp;
++boolean force;
++const char *goal;
++{
++    int r;
++
++    trimui_in_getpos++;
++    r = getpos_core(ccp, force, goal);
++    trimui_in_getpos--;
++    return r;
++}
++
++static int
++getpos_core(ccp, force, goal)
++#else
+ int
+ getpos(ccp, force, goal)
++#endif
+ coord *ccp;
+ boolean force;
+ const char *goal;
+diff -ruN a/src/windows.c b/src/windows.c
+--- a/src/windows.c	2026-12-01 12:20:41.268317151 +0000
++++ b/src/windows.c	2026-12-01 12:20:51.643879324 +0000
+@@ -6,6 +6,9 @@
+ #ifdef TTY_GRAPHICS
+ #include "wintty.h"
+ #endif
++#ifdef TRIMUI_GRAPHICS
++extern struct window_procs trimui_procs;
++#endif
+ #ifdef CURSES_GRAPHICS
+ extern struct window_procs curses_procs;
+ #endif
+@@ -92,6 +95,9 @@
+     void *FDECL((*chain_routine), (int, int, void *, void *, void *));
+ #endif
+ } winchoices[] = {
++#ifdef TRIMUI_GRAPHICS
++    { &trimui_procs, 0 CHAINR(0) },
++#endif
+ #ifdef TTY_GRAPHICS
+     { &tty_procs, win_tty_init CHAINR(0) },
+ #endif
+diff -ruN a/util/makedefs.c b/util/makedefs.c
+--- a/util/makedefs.c	2026-12-01 12:22:08.914706004 +0000
++++ b/util/makedefs.c	2026-12-01 12:22:08.936576821 +0000
+@@ -1731,6 +1731,9 @@
+         *name;      /* description, often same as id */
+ };
+ static struct win_info window_opts[] = {
++#ifdef TRIMUI_GRAPHICS
++    { "trimui", "TrimUI handheld (SDL2, gamepad)" },
++#endif
+ #ifdef TTY_GRAPHICS
+     { "tty",
+       /* testing 'USE_TILES' here would bring confusion because it could

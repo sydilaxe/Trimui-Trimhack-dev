@@ -1,0 +1,59 @@
+name: build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev zip
+          pip install ziglang==0.14.1
+
+      - name: Shell scripts
+        run: for f in package/*.sh; do sh -n "$f"; done
+
+      - name: Version
+        id: ver
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then v="${GITHUB_REF_NAME}"; else v="dev-${GITHUB_SHA::7}"; fi
+          echo "v=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Desktop build (compile check)
+        run: make desktop -j4 VERSION=${{ steps.ver.outputs.v }}
+
+      - name: Device build and package
+        run: make package -j4 VERSION=${{ steps.ver.outputs.v }}
+
+      - name: Check the package
+        run: |
+          unzip -Z1 build/Trimhack-mustardos.muxapp
+          if unzip -Z1 build/Trimhack-mustardos.muxapp | grep -E '^/|(^|/)\.\.(/|$)'; then exit 1; fi
+          unzip -Zl build/Trimhack-mustardos.muxapp | grep -E '^l' && exit 1 || true
+          file build/device/trimhack | grep -q "ARM aarch64"
+          readelf -V build/device/trimhack | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Trimhack-mustardos
+          path: build/Trimhack-mustardos.muxapp
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 || gh release create "${GITHUB_REF_NAME}" --title "Trimhack ${GITHUB_REF_NAME}" --notes "NetHack 3.6.7 for the TrimUI Brick / Brick Pro (MustardOS)."
+          gh release upload "${GITHUB_REF_NAME}" build/Trimhack-mustardos.muxapp --clobber

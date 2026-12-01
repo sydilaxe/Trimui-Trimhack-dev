@@ -1,0 +1,17 @@
+# Trimhack: NetHack options. Edit to taste: see the NetHack Guidebook.
+# number_pad must stay off (Trimhack sends hjklyubn for movement).
+OPTIONS=!number_pad,color,hilite_pet,hilite_pile,lit_corridor
+OPTIONS=!autopickup,pickup_types:$?!/="+
+OPTIONS=time,showexp,showscore,!rest_on_space,mention_walls
+OPTIONS=menucolors,statushilites:10
+OPTIONS=runmode:walk
+OPTIONS=fruit:slime mold
+OPTIONS=boulder:0
+# blessed / cursed in lists
+MENUCOLOR=" blessed "=green
+MENUCOLOR=" holy "=green
+MENUCOLOR=" cursed "=red
+MENUCOLOR=" unholy "=red
+MENUCOLOR=" uncursed "=cyan
+# the hit points turn yellow, then red, as they drop (Trimhack does this
+# when no rule says otherwise)
