@@ -1,0 +1,17 @@
+#
+# Trimhack: hints for NetHack's own makefiles. Used only on the build machine,
+# to build makedefs, lev_comp, dgn_comp and dlb and from them the data files
+# (nhdat). The game itself is built by the top-level Makefile.
+# The defines must match the game's (they feed date.h's feature bits).
+#
+#-PRE
+CFLAGS=-O2 -std=gnu11 -I../include -DNOTPARMDECL
+CFLAGS+=-DDLB -DTRIMUI_GRAPHICS -DNOTTYGRAPHICS
+CFLAGS+=-DDEFAULT_WINDOW_SYS=\"trimui\" -DHACKDIR=\".\"
+CFLAGS+=-DTIMED_DELAY -DDUMPLOG
+LINK=$(CC)
+WINSRC =
+WINOBJ =
+WINLIB =
+CHOWN=true
+CHGRP=true

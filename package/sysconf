@@ -1,0 +1,12 @@
+# Trimhack: NetHack's system configuration (read from the game folder).
+# MustardOS runs the game as root: nobody is a wizard (debug mode).
+WIZARDS=
+EXPLORERS=*
+MAXPLAYERS=4
+# the save files live on the SD card; muOS runs everything as root
+CHECK_SAVE_UID=0
+CHECK_PLNAME=1
+PANICTRACE_GDB=0
+PANICTRACE_LIBC=0
+# the end-of-game summary, one file per game
+DUMPLOGFILE=dumplog/%n-%d.txt
