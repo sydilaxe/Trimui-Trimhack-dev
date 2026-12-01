@@ -51,7 +51,7 @@ GAMESRC  := $(addprefix $(NH)/src/,$(HACKCSRC)) $(addprefix $(NH)/,$(SYSCSRC)) $
 INCS     := -I$(NH)/include -Isrc -Ithird_party/brick -Ithird_party/stb
 CWARN    := -w
 CFLAGS   ?= -O2
-GCFLAGS  := $(CFLAGS) $(CWARN) $(INCS) $(NHDEFS)
+GCFLAGS  := $(CFLAGS) -std=gnu11 $(CWARN) $(INCS) $(NHDEFS)
 
 DESK_OBJ := $(addprefix build/obj-desktop/,$(notdir $(GAMESRC:.c=.o)))
 DEV_OBJ  := $(addprefix build/obj-device/,$(notdir $(GAMESRC:.c=.o)))
@@ -90,14 +90,14 @@ $(NH)/.hostdata: $(NH)/.patched port/hints-host
 	cp $(NH)/sys/share/lev_comp.h $(NH)/sys/share/dgn_comp.h $(NH)/include/
 	touch $(NH)/util/lev_yacc.c $(NH)/util/lev_lex.c $(NH)/util/dgn_yacc.c \
 	   $(NH)/util/dgn_lex.c $(NH)/include/lev_comp.h $(NH)/include/dgn_comp.h
-	$(MAKE) -j1 -C $(NH)/util makedefs lev_comp dgn_comp dlb
-	$(MAKE) -j1 -C $(NH)/util ../include/onames.h ../include/pm.h ../include/vis_tab.h ../src/vis_tab.c
+	MAKEFLAGS= $(MAKE) -j1 -C $(NH)/util makedefs lev_comp dgn_comp dlb
+	MAKEFLAGS= $(MAKE) -j1 -C $(NH)/util ../include/onames.h ../include/pm.h ../include/vis_tab.h ../src/vis_tab.c
 	cd $(NH)/util && ./makedefs -v
-	$(MAKE) -j1 -C $(NH)/dat data rumors oracles options quest.dat engrave epitaph \
+	MAKEFLAGS= $(MAKE) -j1 -C $(NH)/dat data rumors oracles options quest.dat engrave epitaph \
 	   bogusmon dungeon spec_levs quest_levs
 	cd $(NH)/dat && LC_ALL=C ../util/dlb cf nhdat $(DATDLB)
-	$(MAKE) -j1 -C $(NH)/util tile2bmp tilemap ../src/tile.c
-	$(MAKE) -j1 -C $(NH)/dat nhtiles.bmp
+	MAKEFLAGS= $(MAKE) -j1 -C $(NH)/util tile2bmp tilemap ../src/tile.c
+	MAKEFLAGS= $(MAKE) -j1 -C $(NH)/dat nhtiles.bmp
 	touch $@
 
 hostdata: $(NH)/.hostdata

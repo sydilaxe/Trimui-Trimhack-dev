@@ -5,7 +5,7 @@
 # The defines must match the game's (they feed date.h's feature bits).
 #
 #-PRE
-CFLAGS=-O2 -I../include -DNOTPARMDECL
+CFLAGS=-O2 -std=gnu11 -I../include -DNOTPARMDECL
 CFLAGS+=-DDLB -DTRIMUI_GRAPHICS -DNOTTYGRAPHICS
 CFLAGS+=-DDEFAULT_WINDOW_SYS=\"trimui\" -DHACKDIR=\".\"
 CFLAGS+=-DTIMED_DELAY -DDUMPLOG
