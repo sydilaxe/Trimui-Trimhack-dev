@@ -7,8 +7,9 @@ under **MustardOS (muOS)**, played with the buttons alone: no keyboard needed.
 
 Trimhack is a new NetHack window port (`trimui`, in [`src/`](src)) drawn with SDL2:
 
-- **Tiles or text.** NetHack's own 16×16 tileset shown at 2× (default), or coloured text with
-  line-drawn walls. Switch in the game menu (START); five zoom steps for each, the map follows the hero.
+- **Three map styles**, switched in the game menu (START → Map style) and remembered: NetHack's own
+  16×16 tiles shown at 2× (default), **Fendeep** (Trimhack's own painted 32×32 set, below), or coloured
+  text with line-drawn walls. Five zoom steps each; the map follows the hero.
 - **Command popup (X).** Every command, in tabs (Common, Items, Actions, Magic, Info, Game).
   Highlight one and press **L1, R1, L2, R2, F1 or F2** to put it on that button; saved in `trimhack.cfg`.
 - **Prompts are popups.** "What do you want to eat? [fg or ?*]" becomes a list of those items;
@@ -47,6 +48,17 @@ Buttons are read from MustardOS's `muOS-Keys` controller as raw joystick numbers
 the A/B layout setting), detected at run time on the Brick and the Brick Pro — see
 [Trimui-Brick-Resources](https://github.com/sydilaxe/Trimui-Brick-Resources) `docs/input.md`.
 `TRIMHACK_JOYMAP=A=5,B=4,...` in `launch.sh` changes the numbers if a firmware moves them.
+
+## Fendeep
+
+Trimhack's own tileset: a painted, earthy faerie-tale dungeon (worn flagstones, weathered stone,
+gnarled folk), made entirely by [`tools/tileset/fendeep.py`](tools/tileset/fendeep.py) at build time
+(no outside art). Each tile is drawn large with soft lit shapes, paper grain and darker wash edges,
+then shrunk to 32×32, shown 1:1 on the Brick. Objects, monsters, traps and effects are see-through
+(magenta key) and drawn over the floor actually under them. Stage 1 paints the terrain, traps, effects
+and every object; monsters are NetHack's own tiles repainted in Fendeep's palette until their stage.
+`make fendeep` rebuilds `build/fendeep.bmp` and a sheet of every tile (`build/fendeep-sheet.png`);
+it needs Pillow.
 
 ## Sound
 

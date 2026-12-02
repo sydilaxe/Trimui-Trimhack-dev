@@ -31,7 +31,7 @@ jobs:
             { echo "::error::README.md's Latest release line isn't v$v, the version in src/version.h"; exit 1; }
       - name: Build
         run: |
-          pip install ziglang==0.14.1
+          pip install ziglang==0.14.1 pillow
           for s in package/*.sh; do sh -n "$s"; done
           # a release is built as the tag's version (v0.2.0 -> 0.2.0); otherwise TRIMHACK_VERSION
           # in src/version.h (a tag typed as V0.2.0, 0.2.0 or with spaces around it is taken as v0.2.0)
@@ -54,7 +54,7 @@ jobs:
           ls -l $m
           for f in trimhack launch.sh mux_launch.sh wake_screen.sh glyph/trimhack.svg nhdat nhtiles.bmp \
                    sysconf nethackrc.default DejaVuSansMono.ttf README.txt NetHack-LICENSE.txt VERSION \
-                   sounds/sounds.txt sounds/hit.wav sounds/stairs.wav sounds/pickup.wav sounds/pray.wav; do
+                   sounds/sounds.txt sounds/hit.wav sounds/stairs.wav sounds/pickup.wav sounds/pray.wav fendeep.bmp; do
             unzip -l $m | grep -q "Trimhack/$f$" || { echo "::error::$m has no $f"; exit 1; }
           done
           # the player's files must not be in the package (installing over would wipe them)
@@ -82,7 +82,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev && pip install pillow
       - run: make -j"$(nproc)" desktop
       - name: Every ambience and effect renders (SDL disk driver), with no NaN, silence or clipping
         run: |
@@ -115,11 +115,11 @@ jobs:
           grep -q "ambience 1$" ../play1.log   # the first level is a cave
           # the script ends as if MustardOS closed the game: it must have saved
           test -f save/slot1 && grep -qx "name=Hero" save/slot1.info
-          # start again: slot 1 is listed, continue it, look around, overview, switch to text
-          echo "shot:$s/5-continue A A pan:W pan:W shot:$s/6-look R3 shot:$s/7-overview R3 START S S S S S A shot:$s/8-text" > ../play2.txt
+          # start again: slot 1 is listed, continue it, look around, overview, switch to Fendeep
+          echo "shot:$s/5-continue A A pan:W pan:W shot:$s/6-look R3 shot:$s/7-overview R3 START S S S S S A shot:$s/8-fendeep" > ../play2.txt
           HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy TRIMHACK_WINDOWED=1 \
             TRIMHACK_SCRIPT=../play2.txt timeout 60 ./trimhack
-          grep -q "^tiles=0" trimhack.cfg
+          grep -q "^mapstyle=2" trimhack.cfg   # NetHack tiles -> Fendeep, remembered
           # a second hero in slot 2 (typed on the on-screen keyboard), then slot 2 deleted
           echo "S A B B B B k:Z k:o k:e START A A A" > ../play4.txt
           HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy TRIMHACK_WINDOWED=1 \
@@ -129,7 +129,7 @@ jobs:
           HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy TRIMHACK_WINDOWED=1 \
             TRIMHACK_SCRIPT=../play5.txt timeout 60 ./trimhack
           test -f save/slot1 && test ! -f save/slot2
-          for n in 1-tiles 2-commands 3-inventory 4-menu 5-continue 6-look 7-overview 8-text 9-slots; do test -s $s/$n.bmp; done
+          for n in 1-tiles 2-commands 3-inventory 4-menu 5-continue 6-look 7-overview 8-fendeep 9-slots; do test -s $s/$n.bmp; done
       - name: The game saves when MustardOS closes it (SIGTERM while waiting for a button)
         run: |
           cd build/desktop

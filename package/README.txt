@@ -13,7 +13,8 @@ CONTROLS
   L1 R1 L2 R2 F1 F2   Your commands (at first: fire, apply, travel, cast,
                       map zoom, message log).
   SELECT              Message log.
-  START / MENU        Game menu: save, tiles or text, zoom, sound, options, help.
+  START / MENU        Game menu: save, map style (NetHack tiles / Fendeep /
+                      text, remembered), zoom, sound, options, help.
 
   Brick Pro:
   Right stick         Look around the map (the view moves; acting brings it back).

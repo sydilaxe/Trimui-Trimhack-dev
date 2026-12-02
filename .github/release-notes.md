@@ -13,6 +13,10 @@ version keeps your saved games, scores, `.nethackrc` and button choices (`trimha
 - Y: inventory; A on an item offers what to do with it. A on the map: stairs, pick up, or search.
 - Prompts are lists, buttons, a direction prompt or an on-screen keyboard.
 
+**Fendeep**
+- Trimhack's own painted tileset, a third map style next to NetHack's tiles and text (START → Map style;
+  remembered). Terrain, traps, effects and every object painted; monsters come in a later release.
+
 **Save slots**
 - Five slots on the start screen, each showing its hero; A plays a slot, X deletes its game.
 

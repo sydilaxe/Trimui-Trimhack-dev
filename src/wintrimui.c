@@ -41,7 +41,7 @@ typedef struct {
 static TWin wins[MAXWIN];
 
 typedef struct {
-    int glyph, ch, color;
+    int glyph, bkglyph, ch, color;
     unsigned special;
 } Cell;
 static Cell mapc[COLNO][ROWNO];
@@ -73,10 +73,22 @@ static long st_raw_hp = 1, st_raw_hpmax = 1;
 static int kq[128], kq_h, kq_t;
 static const char *pending_ext;
 
-/* tiles */
-static Uint32 *tile_px;
-static int tile_w, tile_h, tiles_per_row, ntiles;
-#define TILE 16
+/* tiles: the map styles are text (0), NetHack's tiles (1) and Fendeep (2),
+ * Trimhack's painted set. Fendeep is 32x32 and keyed: magenta is see-through,
+ * so objects and monsters are drawn over the floor under them. */
+typedef struct {
+    const char *file, *name;
+    int size, keyed;
+    Uint32 *px;
+    int w, h, per_row, n, tried;
+} Tileset;
+static Tileset tilesets[3] = {
+    {NULL, "Text", 0, 0},
+    {"nhtiles.bmp", "NetHack tiles", 16, 0},
+    {"fendeep.bmp", "Fendeep", 32, 1},
+};
+#define NSTYLES 3
+#define TILE_KEY 0xFF00FFu
 static const int tile_cells[] = {24, 32, 40, 48, 64};
 #define NTZOOM 5
 
@@ -128,57 +140,99 @@ static void send_keys(const char *keys)
 }
 
 /* ------------------------------------------------------------------ tiles */
-static void load_tiles(void)
+static Tileset *load_tileset(int style)
 {
-    SDL_Surface *s = SDL_LoadBMP("nhtiles.bmp"), *c;
-    if (!s) {
-        fprintf(stderr, "trimhack: no nhtiles.bmp (%s): text only\n", SDL_GetError());
-        return;
+    Tileset *ts;
+    SDL_Surface *s, *c;
+    int y;
+
+    if (style <= 0 || style >= NSTYLES)
+        return NULL;
+    ts = &tilesets[style];
+    if (ts->px || ts->tried)
+        return ts->px ? ts : NULL;
+    ts->tried = 1;
+    if (!(s = SDL_LoadBMP(ts->file))) {
+        fprintf(stderr, "trimhack: no %s (%s)\n", ts->file, SDL_GetError());
+        return NULL;
     }
     c = SDL_ConvertSurfaceFormat(s, SDL_PIXELFORMAT_ARGB8888, 0);
     SDL_FreeSurface(s);
     if (!c)
-        return;
-    tile_w = c->w, tile_h = c->h;
-    tile_px = (Uint32 *) malloc((size_t) tile_w * tile_h * 4);
-    if (tile_px) {
-        int y;
+        return NULL;
+    ts->w = c->w, ts->h = c->h;
+    ts->px = (Uint32 *) malloc((size_t) ts->w * ts->h * 4);
+    if (ts->px) {
         SDL_LockSurface(c);
-        for (y = 0; y < tile_h; y++)
-            memcpy(tile_px + y * tile_w, (Uint8 *) c->pixels + y * c->pitch, tile_w * 4);
+        for (y = 0; y < ts->h; y++)
+            memcpy(ts->px + y * ts->w, (Uint8 *) c->pixels + y * c->pitch, ts->w * 4);
         SDL_UnlockSurface(c);
-        tiles_per_row = tile_w / TILE;
-        ntiles = tiles_per_row * (tile_h / TILE);
+        ts->per_row = ts->w / ts->size;
+        ts->n = ts->per_row * (ts->h / ts->size);
+        fprintf(stderr, "trimhack: %s: %d tiles\n", ts->name, ts->n);
     }
     SDL_FreeSurface(c);
+    return ts->px ? ts : NULL;
+}
+
+static void load_tiles(void)
+{
+    /* the chosen style now; the others when switched to */
+    if (tui_cfg.tiles > 0 && !load_tileset(tui_cfg.tiles))
+        tui_cfg.tiles = load_tileset(1) ? 1 : 0;
+}
+
+/* the tileset in use, or NULL for text */
+static Tileset *cur_tiles(void)
+{
+    return tui_cfg.tiles > 0 ? load_tileset(tui_cfg.tiles) : NULL;
 }
 
 static boolean tiles_on(void)
 {
-    return tile_px && tui_cfg.tiles;
+    return cur_tiles() != NULL;
 }
 
-/* nearest-neighbour scaled tile */
-static void draw_tile(int t, int x, int y, int size)
+/* nearest-neighbour scaled tile; a keyed set leaves its magenta out */
+static void draw_tile_in(Tileset *ts, int t, int x, int y, int size)
 {
-    int tx, ty, i, j;
-    if (t < 0 || t >= ntiles)
+    int tx, ty, i, j, T = ts->size;
+    if (t < 0 || t >= ts->n)
         return;
-    tx = (t % tiles_per_row) * TILE;
-    ty = (t / tiles_per_row) * TILE;
+    tx = (t % ts->per_row) * T;
+    ty = (t / ts->per_row) * T;
     for (j = 0; j < size; j++) {
-        int dy = y + j, sy = ty + j * TILE / size;
+        int dy = y + j, sy = ty + j * T / size;
         Uint32 *src, *dst;
         if (dy < 0 || dy >= tui_H)
             continue;
-        src = tile_px + sy * tile_w + tx;
+        src = ts->px + sy * ts->w + tx;
         dst = tui_px + dy * tui_W;
         for (i = 0; i < size; i++) {
             int dx = x + i;
-            if (dx >= 0 && dx < tui_W)
-                dst[dx] = src[i * TILE / size] | 0xFF000000u;
+            Uint32 v;
+            if (dx < 0 || dx >= tui_W)
+                continue;
+            v = src[i * T / size];
+            if (ts->keyed && (v & 0xFFFFFFu) == TILE_KEY)
+                continue;
+            dst[dx] = v | 0xFF000000u;
         }
     }
+}
+
+/* the next map style that can be shown */
+static void next_map_style(void)
+{
+    int i, s = tui_cfg.tiles;
+    for (i = 0; i < NSTYLES; i++) {
+        s = (s + 1) % NSTYLES;
+        if (s == 0 || load_tileset(s))
+            break;
+    }
+    tui_cfg.tiles = s;
+    tui_cfg_save();
+    tui_toast(tilesets[s].name);
 }
 
 /* ------------------------------------------------------------------ geometry */
@@ -367,7 +421,16 @@ static void draw_map(void)
             if (c->glyph == NO_GLYPH || c->glyph == cmap_to_glyph(S_stone))
                 continue;
             if (tl) {
-                draw_tile(glyph2tile[c->glyph], px, py, cw);
+                Tileset *ts = cur_tiles();
+                if (ts->keyed) {
+                    /* the floor under the thing, then the thing */
+                    int bk = c->bkglyph;
+                    if (bk == NO_GLYPH || bk == c->glyph || !glyph_is_cmap(bk))
+                        bk = cmap_to_glyph(S_darkroom);
+                    if (bk != c->glyph)
+                        draw_tile_in(ts, glyph2tile[bk], px, py, cw);
+                }
+                draw_tile_in(ts, glyph2tile[c->glyph], px, py, cw);
                 if (c->special & MG_PET) {
                     tui_fill(px + cw - cw / 4, py + 2, cw / 5, cw / 5, TUI_RGB(255, 80, 120));
                 }
@@ -1271,14 +1334,8 @@ static int run_cmd(const TuiCmd *c)
         } else if (!strcmp(c->keys, "!walls")) {
             tui_cfg.boxwalls = !tui_cfg.boxwalls;
             tui_cfg_save();
-        } else if (!strcmp(c->keys, "!tiles")) {
-            if (!tile_px)
-                tui_toast("No tiles found (nhtiles.bmp)");
-            else {
-                tui_cfg.tiles = !tui_cfg.tiles;
-                tui_cfg_save();
-            }
-        } else if (!strcmp(c->keys, "!controls"))
+        } else if (!strcmp(c->keys, "!tiles"))
+            next_map_style(); else if (!strcmp(c->keys, "!controls"))
             controls_help();
         else if (!strcmp(c->keys, "!sound"))
             sound_menu();
@@ -1368,7 +1425,7 @@ static int game_menu(void)
 {
     static const char *const labels[] = {
         "Resume", "Save and exit", "Controls and buttons", "Map zoom in", "Map zoom out",
-        "Switch tiles / text", "Line-drawn walls (text)", "Sound volumes", "Message log", "NetHack options",
+        "Map style", "Line-drawn walls (text)", "Sound volumes", "Message log", "NetHack options",
         "NetHack help", "Quit game (no save)",
     };
     static const char *const ids[] = {
@@ -1384,7 +1441,7 @@ static int game_menu(void)
         items[i].text = (char *) labels[i];
         items[i].selectable = 1;
     }
-    items[5].right = tiles_on() ? "tiles" : "text";
+    items[5].right = tilesets[tiles_on() ? tui_cfg.tiles : 0].name;
     items[6].right = tui_cfg.boxwalls ? "on" : "off";
     memset(&L, 0, sizeof L);
     snprintf(title, sizeof title, "Trimhack %s - slot %d", TRIMHACK_VERSION, trimui_slot);
@@ -1897,11 +1954,11 @@ static void trimui_print_glyph(winid win, XCHAR_P x, XCHAR_P y, int glyph, int b
     int ch, color;
     unsigned special;
     (void) win;
-    (void) bkglyph;
     if (x < 0 || x >= COLNO || y < 0 || y >= ROWNO)
         return;
     (void) mapglyph(glyph, &ch, &color, &special, x, y, 0);
     mapc[x][y].glyph = glyph;
+    mapc[x][y].bkglyph = bkglyph;
     mapc[x][y].ch = ch;
     mapc[x][y].color = color;
     mapc[x][y].special = special;

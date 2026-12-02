@@ -80,7 +80,7 @@ extern const int tui_hk_button[HK_COUNT];
 typedef struct {
     char hotkey[HK_COUNT][24]; /* command ids */
     int zoom;                  /* text: index into the zoom table */
-    int tiles;                 /* 1: tiles, 0: text */
+    int tiles;                 /* map style: 0 text, 1 NetHack tiles, 2 Fendeep */
     int tzoom;                 /* tiles: zoom step */
     int boxwalls;              /* line-drawing walls */
     int msglines;              /* message lines above the map */

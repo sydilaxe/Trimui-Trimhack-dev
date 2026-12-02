@@ -162,11 +162,25 @@ build/sounds/.made: tools/gensounds.py
 	python3 tools/gensounds.py build/sounds
 	touch $@
 
+# Fendeep, Trimhack's painted tileset (tools/tileset/fendeep.py; needs Pillow)
+build/dumpdata: tools/tileset/dumpdata.c $(NH)/.hostdata
+	$(CC) -O -std=gnu11 -w -I$(NH)/include -DNOTPARMDECL -DDLB -DTRIMUI_GRAPHICS -DNOTTYGRAPHICS \
+		-o $@ $< $(NH)/src/monst.o $(NH)/src/objects.o
+
+build/tiledata.txt: build/dumpdata
+	build/dumpdata > $@
+
+build/fendeep.bmp: build/tiledata.txt $(wildcard tools/tileset/*.py)
+	cd tools/tileset && python3 fendeep.py ../../$(NH) ../../build/tiledata.txt ../../$@ ../../build/fendeep-sheet.png
+
+fendeep: build/fendeep.bmp
+
 # DEST gets the game's read-only files (data, config, font, tiles, sounds)
-gamefiles: build/sounds/.made
+gamefiles: build/sounds/.made build/fendeep.bmp
 	@test -n "$(DEST)" || (echo "usage: make gamefiles DEST=dir" && exit 1)
 	mkdir -p $(DEST)/sounds
 	cp $(addprefix build/sounds/,$(addsuffix .wav,$(SOUNDS))) package/sounds.txt $(DEST)/sounds/
+	cp build/fendeep.bmp $(DEST)/
 	cp $(NH)/dat/nhdat $(NH)/dat/nhtiles.bmp $(addprefix $(NH)/dat/,$(DATNODLB)) $(DEST)/
 	cp package/sysconf package/DejaVuSansMono.ttf package/DejaVu-LICENSE.txt $(DEST)/
 	cp package/nethackrc $(DEST)/nethackrc.default
@@ -210,4 +224,4 @@ clean:
 distclean:
 	rm -rf build
 
-.PHONY: version all desktop device run audiotest gamefiles gamedir gamedir-desktop package install clean distclean hostdata
+.PHONY: version all desktop device run audiotest fendeep gamefiles gamedir gamedir-desktop package install clean distclean hostdata
