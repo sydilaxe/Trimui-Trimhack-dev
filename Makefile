@@ -14,7 +14,8 @@
 
 NAME     := Trimhack
 APP      := trimhack
-VERSION  ?= dev
+# the version: src/version.h, or VERSION=x.y.z (a release is built as its tag's version)
+VERSION  ?= $(shell sed -n 's/^\#define TRIMHACK_VERSION "\([^"]*\)".*/\1/p' src/version.h)
 NHTAG    := NetHack-3.6.7_Released
 NHURL    := https://github.com/NetHack/NetHack.git
 NH       := build/nethack
@@ -73,6 +74,13 @@ DATNODLB := license symbols
 
 all: desktop
 
+# the objects depend on the version they were built as
+build/version.stamp: FORCE
+	@mkdir -p build
+	@echo '$(VERSION)' | cmp -s - $@ || echo '$(VERSION)' > $@
+FORCE:
+build/obj-desktop/wintrimui.o build/obj-device/wintrimui.o: build/version.stamp
+
 # ---------------------------------------------------------------- NetHack source
 $(NH)/.patched: patches/nethack-3.6.7-trimui.patch
 	rm -rf $(NH)
@@ -114,6 +122,14 @@ build/obj-desktop/%.o: %.c $(NH)/.hostdata $(wildcard src/*.h) | build/obj-deskt
 build/desktop/$(APP): $(DESK_OBJ) | build/desktop
 	$(CC) -o $@ $(DESK_OBJ) $(shell sdl2-config --libs) -lm
 
+# renders every ambience and effect through SDL's disk driver (no device needed)
+audiotest: build/audiotest gamedir-desktop
+	cd build/desktop && SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=../audiotest.raw ../audiotest
+
+build/audiotest: tools/audiotest.c src/tui_audio.c src/tui_cfg.c src/tui.h
+	$(CC) -O2 -std=gnu11 -Wall $(SDL_DESK) -Isrc -Ithird_party/brick -o $@ tools/audiotest.c \
+		src/tui_audio.c src/tui_cfg.c $(shell sdl2-config --libs) -lm
+
 run: desktop gamedir-desktop
 	cd build/desktop && TRIMHACK_WINDOWED=1 NETHACKDIR=$$PWD ./$(APP)
 
@@ -139,10 +155,32 @@ build/obj-desktop build/obj-device build/desktop build/device:
 	mkdir -p $@
 
 # ---------------------------------------------------------------- game folder
-# DEST gets the game's read-only files (data, config, font, tiles)
-gamefiles:
+# the sound effects, made by tools/gensounds.py
+SOUNDS   := hit miss kill hurt door_open door_close door_locked kick stairs levelup eat drink \
+	pray death pickup coins
+build/sounds/.made: tools/gensounds.py
+	python3 tools/gensounds.py build/sounds
+	touch $@
+
+# Fendeep, Trimhack's painted tileset (tools/tileset/fendeep.py; needs Pillow)
+build/dumpdata: tools/tileset/dumpdata.c $(NH)/.hostdata
+	$(CC) -O -std=gnu11 -w -I$(NH)/include -DNOTPARMDECL -DDLB -DTRIMUI_GRAPHICS -DNOTTYGRAPHICS \
+		-o $@ $< $(NH)/src/monst.o $(NH)/src/objects.o
+
+build/tiledata.txt: build/dumpdata
+	build/dumpdata > $@
+
+build/fendeep.bmp: build/tiledata.txt $(wildcard tools/tileset/*.py)
+	cd tools/tileset && python3 fendeep.py ../../$(NH) ../../build/tiledata.txt ../../$@ ../../build/fendeep-sheet.png
+
+fendeep: build/fendeep.bmp
+
+# DEST gets the game's read-only files (data, config, font, tiles, sounds)
+gamefiles: build/sounds/.made build/fendeep.bmp
 	@test -n "$(DEST)" || (echo "usage: make gamefiles DEST=dir" && exit 1)
-	mkdir -p $(DEST)
+	mkdir -p $(DEST)/sounds
+	cp $(addprefix build/sounds/,$(addsuffix .wav,$(SOUNDS))) package/sounds.txt $(DEST)/sounds/
+	cp build/fendeep.bmp $(DEST)/
 	cp $(NH)/dat/nhdat $(NH)/dat/nhtiles.bmp $(addprefix $(NH)/dat/,$(DATNODLB)) $(DEST)/
 	cp package/sysconf package/DejaVuSansMono.ttf package/DejaVu-LICENSE.txt $(DEST)/
 	cp package/nethackrc $(DEST)/nethackrc.default
@@ -165,6 +203,7 @@ package: build/device/$(APP) $(NH)/.hostdata
 	cp package/glyph/$(APP).svg build/mux/$(NAME)/glyph/
 	chmod +x build/mux/$(NAME)/launch.sh build/mux/$(NAME)/mux_launch.sh \
 	   build/mux/$(NAME)/wake_screen.sh build/mux/$(NAME)/$(APP)
+	echo $(VERSION) > build/mux/$(NAME)/VERSION
 	cd build/mux && zip -qr ../$(NAME)-mustardos.muxapp $(NAME)
 	@if unzip -Z1 build/$(NAME)-mustardos.muxapp | grep -E '^/|(^|/)\.\.(/|$$)'; then \
 	   echo "bad paths in the archive" && exit 1; fi
@@ -176,10 +215,13 @@ install: package
 	cp -r build/mux/$(NAME)/. "$(SD)/MUOS/application/$(NAME)/"
 	sync
 
+version:
+	@echo $(VERSION)
+
 clean:
 	rm -rf build/obj-desktop build/obj-device build/desktop build/device build/sdl2 build/mux build/*.muxapp
 
 distclean:
 	rm -rf build
 
-.PHONY: all desktop device run gamefiles gamedir gamedir-desktop package install clean distclean hostdata
+.PHONY: version all desktop device run audiotest fendeep gamefiles gamedir gamedir-desktop package install clean distclean hostdata

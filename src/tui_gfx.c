@@ -97,11 +97,9 @@ void tui_gfx_event(const SDL_Event *e)
         tui_present();
 }
 
-void tui_present(void)
+static void present_now(void)
 {
-    static int frames;
     int bad;
-    static Uint32 wake_at;
 
     if (!win)
         return;
@@ -116,21 +114,46 @@ void tui_present(void)
         bad = 1;
     if (bad && SDL_GetTicks() - last_rebuild > 1000)
         make_screen(++draw_fails > 2 || !ren);
-    /* the game draws only when something changes, so time the wake by the clock */
-    if (++frames == 3) {
+}
+
+void tui_present(void)
+{
+    present_now();
+}
+
+/* The Brick Pro's screen wake, timed from when the window opened (the game
+ * draws only when something changes, so counting frames could leave the
+ * screen dark until a button was pressed): wake_screen.sh at WAKE_MS, then
+ * the renderer rebuilt and the picture shown again 2.5 s later. tui_wait
+ * calls this; it returns the ms until it next has work, or -1. */
+#define WAKE_MS 400
+#define REBUILD_MS (WAKE_MS + 2500)
+static Uint32 opened_at;
+static int wake_stage; /* 0 not yet, 1 woken, 2 rebuilt (done) */
+
+int tui_gfx_tick(void)
+{
+    Uint32 t;
+    const char *w = getenv("TRIMHACK_SCREEN_WAKE");
+
+    if (!win || !w || !*w || wake_stage >= 2)
+        return -1;
+    t = SDL_GetTicks() - opened_at;
+    if (wake_stage == 0) {
+        if (t < WAKE_MS)
+            return (int) (WAKE_MS - t);
+        present_now(); /* something on screen to wake to */
         screen_wake();
-        wake_at = SDL_GetTicks() + 2500;
+        fprintf(stderr, "trimhack: screen wake run\n");
+        wake_stage = 1;
     }
-    if (wake_at && SDL_TICKS_PASSED(SDL_GetTicks(), wake_at)) {
-        wake_at = 0;
-        if (getenv("TRIMHACK_SCREEN_WAKE")) {
-            make_screen(1);
-            SDL_UpdateTexture(tex, NULL, tui_px, tui_W * 4);
-            SDL_RenderClear(ren);
-            SDL_RenderCopy(ren, tex, NULL, NULL);
-            SDL_RenderPresent(ren);
-        }
-    }
+    if (t < REBUILD_MS)
+        return (int) (REBUILD_MS - t);
+    make_screen(1);
+    present_now();
+    fprintf(stderr, "trimhack: renderer rebuilt after the screen wake\n");
+    wake_stage = 2;
+    return -1;
 }
 
 /* ------------------------------------------------------------------ fonts */
@@ -385,6 +408,8 @@ int tui_gfx_init(void)
     }
     tui_fill(0, 0, tui_W, tui_H, COL_BG);
     make_screen(1);
+    present_now();
+    opened_at = SDL_GetTicks();
     fprintf(stderr, "trimhack: screen %dx%d\n", tui_W, tui_H);
     return 1;
 }

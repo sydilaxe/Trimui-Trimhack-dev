@@ -11,6 +11,8 @@ export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:/usr/lib"
 
 # Optional (remove the # to use):
 # export TRIMHACK_JOYMAP=A=5,B=4   # other button numbers (see README.txt)
+# export TRIMHACK_SOUND=0          # no sound at all
+# export TRIMHACK_BUFFER=2048      # a bigger sound buffer if it crackles (1024)
 
 mkdir -p save dumplog
 # NetHack's options: yours are kept when Trimhack is updated

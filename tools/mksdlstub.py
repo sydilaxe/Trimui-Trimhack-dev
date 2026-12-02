@@ -10,7 +10,8 @@ import re
 import sys
 
 # SDL macros that call other functions
-MACROS = {"SDL_SaveBMP": ["SDL_SaveBMP_RW", "SDL_RWFromFile"], "SDL_LoadBMP": ["SDL_LoadBMP_RW", "SDL_RWFromFile"]}
+MACROS = {"SDL_SaveBMP": ["SDL_SaveBMP_RW", "SDL_RWFromFile"], "SDL_LoadBMP": ["SDL_LoadBMP_RW", "SDL_RWFromFile"],
+          "SDL_LoadWAV": ["SDL_LoadWAV_RW", "SDL_RWFromFile"]}
 
 names = set()
 for path in sys.argv[2:]:

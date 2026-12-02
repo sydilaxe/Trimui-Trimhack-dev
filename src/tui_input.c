@@ -27,12 +27,16 @@ static int pad_bits, stick_bits, key_bits, gc_bits;
 static int dir_pending;      /* pressed, not yet sent (waiting for a chord) */
 static Uint32 chord_at, repeat_at;
 static int last_bits;
+/* the Brick Pro's right stick pans the map: TEV_PAN, faster when pushed further */
+static int rs_dir = -1, rs_fast;
+static Uint32 pan_at;
 
 #define QN 64
 static Tev q[QN];
 static int qh, qt;
 
 static SDL_GameController *gcs[4];
+void (*tui_quit_hook)(void);
 
 static void qpush(Tev e)
 {
@@ -106,6 +110,15 @@ static void timers(void)
     Uint32 t = SDL_GetTicks();
     int now = all_bits();
 
+    if (rs_dir >= 0 && SDL_TICKS_PASSED(t, pan_at)) {
+        Tev e;
+        memset(&e, 0, sizeof e);
+        e.type = TEV_PAN;
+        e.dir = rs_dir;
+        qpush(e);
+        pan_at = t + (rs_fast ? 45 : 120);
+    }
+
     if (!now)
         return;
     if (dir_pending) {
@@ -123,12 +136,38 @@ static void timers(void)
 static int next_deadline(void)
 {
     Uint32 t = SDL_GetTicks();
-    Sint32 d;
+    Sint32 d = -1, p;
 
-    if (!all_bits())
-        return -1;
-    d = (Sint32) ((dir_pending ? chord_at : repeat_at) - t);
-    return d < 0 ? 0 : d;
+    if (all_bits()) {
+        d = (Sint32) ((dir_pending ? chord_at : repeat_at) - t);
+        if (d < 0)
+            d = 0;
+    }
+    if (rs_dir >= 0) {
+        p = (Sint32) (pan_at - t);
+        if (p < 0)
+            p = 0;
+        if (d < 0 || p < d)
+            d = p;
+    }
+    return d;
+}
+
+static void right_stick(float x, float y)
+{
+    float m = sqrtf(x * x + y * y);
+    int was = rs_dir;
+
+    if (m > 0.3f) {
+        float a = atan2f(y, x);
+        int sector = (int) floorf((a + (float) M_PI / 8) / ((float) M_PI / 4));
+        static const int sd[8] = {DIR_E, DIR_NE, DIR_N, DIR_NW, DIR_W, DIR_SW, DIR_S, DIR_SE};
+        rs_dir = sd[((sector % 8) + 8) % 8];
+        rs_fast = m > 0.85f;
+        if (was < 0)
+            pan_at = SDL_GetTicks(); /* move at once */
+    } else
+        rs_dir = -1;
 }
 
 static void button(int b, int down)
@@ -239,6 +278,13 @@ static void gamecontroller(const SDL_Event *e)
                 trig[i] = on;
                 button(i ? BI_R2 : BI_L2, on);
             }
+        } else if (ax == SDL_CONTROLLER_AXIS_RIGHTX || ax == SDL_CONTROLLER_AXIS_RIGHTY) {
+            static float rx, ry;
+            if (ax == SDL_CONTROLLER_AXIS_RIGHTX)
+                rx = v / 32767.0f;
+            else
+                ry = -v / 32767.0f;
+            right_stick(rx, ry);
         } else if (ax == SDL_CONTROLLER_AXIS_LEFTX || ax == SDL_CONTROLLER_AXIS_LEFTY) {
             if (ax == SDL_CONTROLLER_AXIS_LEFTX)
                 lx = v / 32767.0f;
@@ -263,8 +309,8 @@ static void gamecontroller(const SDL_Event *e)
     case SDL_CONTROLLER_BUTTON_BACK: b = BI_SELECT; break;
     case SDL_CONTROLLER_BUTTON_START: b = BI_START; break;
     case SDL_CONTROLLER_BUTTON_GUIDE: b = BI_MENU; break;
-    case SDL_CONTROLLER_BUTTON_LEFTSTICK: b = BI_F1; break;
-    case SDL_CONTROLLER_BUTTON_RIGHTSTICK: b = BI_F2; break;
+    case SDL_CONTROLLER_BUTTON_LEFTSTICK: b = BI_L3; break;
+    case SDL_CONTROLLER_BUTTON_RIGHTSTICK: b = BI_R3; break;
     }
     if (bit) {
         gc_bits = down ? gc_bits | bit : gc_bits & ~bit;
@@ -291,9 +337,16 @@ static void handle(const SDL_Event *e)
     int i, n;
 
     tui_gfx_event(e);
+    if (e->type == SDL_AUDIODEVICEADDED || e->type == SDL_AUDIODEVICEREMOVED) {
+        tui_audio_event(e);
+        return;
+    }
     switch (e->type) {
     case SDL_QUIT: {
         Tev t;
+        static int once;
+        if (!once++ && tui_quit_hook)
+            tui_quit_hook();
         memset(&t, 0, sizeof t);
         t.type = TEV_QUIT;
         qpush(t);
@@ -327,6 +380,8 @@ static void handle(const SDL_Event *e)
             button(be[i].button, be[i].down);
         else if (be[i].stick == 0)
             stick(be[i].x, be[i].y);
+        else
+            right_stick(be[i].x, be[i].y);
     }
 }
 
@@ -341,7 +396,8 @@ void tui_input_init(void)
 
 /* Testing without a device: TRIMHACK_SCRIPT=file plays a list of inputs,
  * one per word: A B X Y L1 R1 L2 R2 F1 F2 SELECT START MENU, N NE E SE S SW
- * W NW (directions), k:c (a key), shot:name (canvas to name.bmp), quit. */
+ * W NW (directions), k:c (a key), shot:name (canvas to name.bmp), quit,
+ * hold (stop reading: wait for real input), pan:<dir> (right stick). */
 static FILE *script;
 static int script_next(Tev *ev)
 {
@@ -360,11 +416,14 @@ static int script_next(Tev *ev)
     }
     for (;;) {
         if (fscanf(script, "%127s", w) != 1) {
+            /* the end: as if MustardOS closed the game (SIGTERM becomes this) */
+            SDL_Event q;
             fclose(script);
             script = NULL;
-            memset(ev, 0, sizeof *ev);
-            ev->type = TEV_QUIT;
-            return 1;
+            memset(&q, 0, sizeof q);
+            q.type = SDL_QUIT;
+            SDL_PushEvent(&q);
+            return 0;
         }
         memset(ev, 0, sizeof *ev);
         if (!strncmp(w, "shot:", 5)) {
@@ -378,10 +437,23 @@ static int script_next(Tev *ev)
             }
             continue;
         }
+        if (!strncmp(w, "pan:", 4)) {
+            for (i = 0; i < 8; i++)
+                if (!strcmp(w + 4, dn[i])) {
+                    ev->type = TEV_PAN;
+                    ev->dir = i;
+                    return 1;
+                }
+        }
         if (!strncmp(w, "k:", 2)) {
             ev->type = TEV_KEY;
             ev->key = (unsigned char) w[2];
             return 1;
+        }
+        if (!strcmp(w, "hold")) { /* stop here: wait for real input (or a signal) */
+            fclose(script);
+            script = NULL;
+            return 0;
         }
         if (!strcmp(w, "quit")) {
             ev->type = TEV_QUIT;
@@ -408,7 +480,13 @@ int tui_wait(Tev *ev, int timeout_ms)
     Uint32 start = SDL_GetTicks();
     SDL_Event e;
 
-    if (getenv("TRIMHACK_SCRIPT") && script_next(ev))
+    static int script_done;
+    if (!script_done && getenv("TRIMHACK_SCRIPT")) {
+        if (script_next(ev))
+            return 1;
+        script_done = 1;
+    }
+    if (0)
         return 1;
 
     for (;;) {
@@ -427,6 +505,9 @@ int tui_wait(Tev *ev, int timeout_ms)
             wait = left;
         }
         dl = next_deadline();
+        if (dl >= 0 && (wait < 0 || dl < wait))
+            wait = dl;
+        dl = tui_gfx_tick();
         if (dl >= 0 && (wait < 0 || dl < wait))
             wait = dl;
         if (wait < 0)

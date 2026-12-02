@@ -1,0 +1,36 @@
+Trimhack: NetHack 3.6.7 for the TrimUI Brick, Brick Hammer and Brick Pro running MustardOS, played
+with the buttons alone.
+
+**Install on MustardOS**
+
+Copy `Trimhack-mustardos.muxapp` into the `ARCHIVE` folder of the first SD card, install it from
+**Applications → Archive Manager**, then open **Applications → Trimhack**. Installing over an older
+version keeps your saved games, scores, `.nethackrc` and button choices (`trimhack.cfg`).
+
+**Playing**
+- Tiles (NetHack's own set at 2×) or text with line-drawn walls; START → game menu to switch, zoom, save.
+- X: every command, in tabs. Highlight one and press L1, R1, L2, R2, F1 or F2 to put it on that button.
+- Y: inventory; A on an item offers what to do with it. A on the map: stairs, pick up, or search.
+- Prompts are lists, buttons, a direction prompt or an on-screen keyboard.
+
+**Fendeep**
+- Trimhack's own painted tileset, a third map style next to NetHack's tiles and text (START → Map style;
+  remembered). Terrain, traps, effects and every object painted; monsters come in a later release.
+
+**Save slots**
+- Five slots on the start screen, each showing its hero; A plays a slot, X deletes its game.
+
+**Sound**
+- Effects for fighting, doors, kicks, stairs, levelling up, eating, drinking, praying, dying and picking
+  things up; a cave ambience made live that changes in the Mines, Minetown, Sokoban, the Oracle, Medusa
+  and the castle, Gehennom, the quest, the towers and the Planes. START → Sound volumes.
+- The effects are WAV files in `sounds/`: replace any with your own; `sounds/sounds.txt` maps messages to them.
+
+**Brick Pro**
+- The right stick looks around the map, R3 shows the whole level, L3 comes back to the hero.
+- The screen wake now runs on a timer, so the screen comes on while the first menu waits.
+
+**Logs**
+- `log.txt` in `MUOS/application/Trimhack/` has the game's output from the last run: send it with any report.
+
+The SHA-256 of the package is attached beside it.

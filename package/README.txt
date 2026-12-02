@@ -13,7 +13,14 @@ CONTROLS
   L1 R1 L2 R2 F1 F2   Your commands (at first: fire, apply, travel, cast,
                       map zoom, message log).
   SELECT              Message log.
-  START / MENU        Game menu: save, tiles or text, zoom, options, help.
+  START / MENU        Game menu: save, map style (NetHack tiles / Fendeep /
+                      text, remembered), zoom, sound, options, help.
+
+  Brick Pro:
+  Right stick         Look around the map (the view moves; acting brings it back).
+  R3 (click right)    Overview: the whole level on the screen. Again to close.
+  L3 (click left)     Back to your hero.
+  (On the Brick, "Map overview" is in the X popup's Game tab: put it on a button.)
 
   Prompts are lists you pick from. A direction prompt: d-pad, A = here,
   L1 = up (<), R1 = down (>). Text (names, wishes, engraving) uses an
@@ -23,14 +30,27 @@ CONTROLS
   Picking a spot on the map (travel, look): d-pad moves the cursor, A picks,
   B cancels, L1/R1 jump between monsters/objects, L2/R2 to stairs.
 
+SOUND
+  Effects for fighting, doors, kicks, stairs, levelling up, eating, drinking,
+  praying, dying and picking things up, and a cave ambience that changes
+  with the place: the Gnomish Mines, Minetown, Sokoban, the Oracle, Medusa's
+  island and the castle, Gehennom, the quest, the towers and the Planes.
+  Volumes: START > Sound volumes. The effects are WAV files in sounds/ (yours
+  can replace them) and sounds/sounds.txt says which message plays which.
+
+SAVE SLOTS
+  Five slots. The start screen shows each slot's hero; A plays it (an empty
+  slot starts a new game), X deletes the saved game in a slot.
+  START > Save and exit saves into the slot you are playing.
+
 FILES (in this folder)
-  save/          your saved games (START > Save and exit)
+  save/          your saved games, slot1..slot5 (START > Save and exit)
   .nethackrc     NetHack's options
   trimhack.cfg   Trimhack's settings and button choices (written by the game)
   log.txt        what the game printed last time (send it with bug reports)
   dumplog/       a summary of each finished game
 
-The game saves by itself if MustardOS closes it.
+The game saves by itself, into its slot, if MustardOS closes it.
 
 NetHack is (c) Stichting Mathematisch Centrum and M. Stephenson, under the
 NetHack General Public License (NetHack-LICENSE.txt). DejaVu Sans Mono:

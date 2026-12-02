@@ -46,6 +46,29 @@ diff -ruN a/src/do_name.c b/src/do_name.c
  coord *ccp;
  boolean force;
  const char *goal;
+diff -ruN a/src/files.c b/src/files.c
+--- a/src/files.c	2026-12-02 00:28:51.489838836 +0000
++++ b/src/files.c	2026-12-02 00:28:51.511031242 +0000
+@@ -966,9 +966,19 @@
+         Sprintf(SAVEF, "%s%s", encodedfnamebuf, SAVE_EXTENSION);
+     }
+ #else  /* not VMS or MICRO or WIN32 */
++#ifdef TRIMUI_GRAPHICS
++    {
++        /* trimui: save slots, picked on the start screen: save/slot1.. */
++        extern int trimui_slot;
++
++        (void) regularize_it;
++        Sprintf(SAVEF, "save/slot%d", trimui_slot);
++    }
++#else
+     Sprintf(SAVEF, "save/%d%s", (int) getuid(), plname);
+     if (regularize_it)
+         regularize(SAVEF + 5); /* avoid . or / in name */
++#endif
+ #endif /* WIN32 */
+ #endif /* MICRO */
+ #endif /* VMS   */
 diff -ruN a/src/windows.c b/src/windows.c
 --- a/src/windows.c	2026-12-01 12:20:41.268317151 +0000
 +++ b/src/windows.c	2026-12-01 12:20:51.643879324 +0000
@@ -69,6 +92,23 @@ diff -ruN a/src/windows.c b/src/windows.c
  #ifdef TTY_GRAPHICS
      { &tty_procs, win_tty_init CHAINR(0) },
  #endif
+diff -ruN a/sys/unix/unixmain.c b/sys/unix/unixmain.c
+--- a/sys/unix/unixmain.c	2026-12-02 00:23:55.413821237 +0000
++++ b/sys/unix/unixmain.c	2026-12-02 00:23:55.429860148 +0000
+@@ -549,7 +549,13 @@
+      * Note that we trust the user here; it is possible to play under
+      * somebody else's name.
+      */
++#ifdef TRIMUI_GRAPHICS
++    /* trimui: always ask (and offer the saved games): MustardOS runs every
++       app as root, which would otherwise name every hero "root" */
++    if (0) {
++#else
+     if (!*plname) {
++#endif
+         register const char *s;
+ 
+         s = nh_getenv("USER");
 diff -ruN a/util/makedefs.c b/util/makedefs.c
 --- a/util/makedefs.c	2026-12-01 12:22:08.914706004 +0000
 +++ b/util/makedefs.c	2026-12-01 12:22:08.936576821 +0000
