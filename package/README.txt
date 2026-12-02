@@ -37,14 +37,19 @@ SOUND
   Volumes: START > Sound volumes. The effects are WAV files in sounds/ (yours
   can replace them) and sounds/sounds.txt says which message plays which.
 
+SAVE SLOTS
+  Five slots. The start screen shows each slot's hero; A plays it (an empty
+  slot starts a new game), X deletes the saved game in a slot.
+  START > Save and exit saves into the slot you are playing.
+
 FILES (in this folder)
-  save/          your saved games (START > Save and exit)
+  save/          your saved games, slot1..slot5 (START > Save and exit)
   .nethackrc     NetHack's options
   trimhack.cfg   Trimhack's settings and button choices (written by the game)
   log.txt        what the game printed last time (send it with bug reports)
   dumplog/       a summary of each finished game
 
-The game saves by itself if MustardOS closes it.
+The game saves by itself, into its slot, if MustardOS closes it.
 
 NetHack is (c) Stichting Mathematisch Centrum and M. Stephenson, under the
 NetHack General Public License (NetHack-LICENSE.txt). DejaVu Sans Mono:

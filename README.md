@@ -21,7 +21,8 @@ Trimhack is a new NetHack window port (`trimui`, in [`src/`](src)) drawn with SD
 - **Sound.** Effects for fighting, doors, kicks, stairs, levelling up, eating, drinking, praying, dying
   and picking things up, and a **cave ambience made live** that changes with the place (below).
 - **Brick Pro:** the right stick looks around the map, R3 shows the whole level, L3 comes back.
-- Saved games are listed at start ("Continue as ..."); the game saves itself if MustardOS closes it.
+- **Five save slots.** The start screen lists each slot's hero (name, race and role, experience level,
+  where, turn); A plays a slot, X deletes its game. The game saves itself if MustardOS closes it.
 
 ## Controls
 
@@ -132,7 +133,7 @@ and `VERSION` carry it, and publishes `Trimhack-mustardos.muxapp` and its `.sha2
 
 | File | |
 | --- | --- |
-| `save/` | saved games |
+| `save/` | saved games: `slot1`..`slot5`, and `slotN.info` describing each for the start screen |
 | `.nethackrc` | NetHack's options (made from `nethackrc.default` the first time) |
 | `trimhack.cfg` | Trimhack's settings: button choices, tiles/text, zoom |
 | `log.txt` | the game's output from the last run |

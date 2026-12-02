@@ -47,6 +47,11 @@ static void list_geo(TuiList *L, ListGeo *g)
     }
     if (L->title && (int) strlen(L->title) + 2 > maxc)
         maxc = (int) strlen(L->title) + 2;
+    if (L->hint) { /* the hint line is in a smaller font */
+        int hc = ((int) strlen(L->hint) * tui_advance(UI_SIZE_HINT) + adv - 1) / adv + 1;
+        if (hc > maxc)
+            maxc = hc;
+    }
     g->w = maxc * adv + 40;
     if (L->ntabs) {
         int tw = 0;

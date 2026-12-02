@@ -416,11 +416,14 @@ static int script_next(Tev *ev)
     }
     for (;;) {
         if (fscanf(script, "%127s", w) != 1) {
+            /* the end: as if MustardOS closed the game (SIGTERM becomes this) */
+            SDL_Event q;
             fclose(script);
             script = NULL;
-            memset(ev, 0, sizeof *ev);
-            ev->type = TEV_QUIT;
-            return 1;
+            memset(&q, 0, sizeof q);
+            q.type = SDL_QUIT;
+            SDL_PushEvent(&q);
+            return 0;
         }
         memset(ev, 0, sizeof *ev);
         if (!strncmp(w, "shot:", 5)) {

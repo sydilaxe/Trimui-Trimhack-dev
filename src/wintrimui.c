@@ -82,6 +82,8 @@ static const int tile_cells[] = {24, 32, 40, 48, 64};
 
 static void draw_scene_cursor(void);
 static void on_quit(void);
+static void slot_write_info(void);
+extern int trimui_slot;
 
 static char *tui_strdup(const char *s)
 {
@@ -731,6 +733,13 @@ static void game_sounds(void)
         if (u.ulevel > snap.ulevel)
             tui_sfx("levelup");
     }
+    {
+        static long info_at = -1000;
+        if (!snap.valid || led != snap.ledger || u.ulevel != snap.ulevel || moves - info_at >= 100) {
+            slot_write_info();
+            info_at = moves;
+        }
+    }
     snap.valid = TRUE;
     snap.ledger = led;
     snap.ulevel = u.ulevel;
@@ -1378,7 +1387,7 @@ static int game_menu(void)
     items[5].right = tiles_on() ? "tiles" : "text";
     items[6].right = tui_cfg.boxwalls ? "on" : "off";
     memset(&L, 0, sizeof L);
-    snprintf(title, sizeof title, "Trimhack %s (NetHack 3.6.7)", TRIMHACK_VERSION);
+    snprintf(title, sizeof title, "Trimhack %s - slot %d", TRIMHACK_VERSION, trimui_slot);
     L.title = title;
     L.items = items;
     L.n = i;
@@ -2032,6 +2041,7 @@ static void trimui_init_nhwindows(int *argcp, char **argv)
 static void trimui_exit_nhwindows(const char *str)
 {
     int i;
+    slot_write_info(); /* the latest turn, when saving */
     if (str && *str)
         fprintf(stderr, "%s\n", str);
     for (i = 0; i < MAXWIN; i++)
@@ -2046,71 +2056,167 @@ static void trimui_exit_nhwindows(const char *str)
     iflags.window_inited = FALSE;
 }
 
-/* ------------------------------------------------------------------ name and character */
-static int list_saves(char names[][PL_NSIZ], int max)
-{
-    DIR *d = opendir("save");
-    struct dirent *e;
-    int n = 0;
-    char pre[16];
+/* ------------------------------------------------------------------ save slots */
+/* The game is saved in save/slot1..slot5 (patched set_savefile_name), so
+ * any hero can have any name. slotN.info, written while playing, describes
+ * the hero for the start screen. */
+#define NSLOTS 5
+int trimui_slot = 1;
 
-    if (!d)
-        return 0;
-    snprintf(pre, sizeof pre, "%d", (int) getuid());
-    while ((e = readdir(d)) != 0 && n < max) {
-        const char *nm = e->d_name;
-        if (strncmp(nm, pre, strlen(pre)) || !nm[strlen(pre)])
-            continue;
-        nm += strlen(pre);
-        if (strchr(nm, '.'))
-            continue; /* not a save (e.g. .bak) */
-        snprintf(names[n++], PL_NSIZ, "%s", nm);
+typedef struct {
+    boolean used;
+    char name[PL_NSIZ], desc[BUFSZ];
+} SlotInfo;
+
+static boolean slot_saved(int n)
+{
+    char path[64];
+    snprintf(path, sizeof path, "save/slot%d", n);
+    return access(path, F_OK) == 0;
+}
+
+static void slot_read(int n, SlotInfo *si)
+{
+    char path[64], line[BUFSZ];
+    char role[64] = "", race[64] = "", where[64] = "", xl[16] = "", turn[24] = "";
+    FILE *f;
+
+    memset(si, 0, sizeof *si);
+    si->used = slot_saved(n);
+    if (!si->used)
+        return;
+    snprintf(si->name, sizeof si->name, "Hero");
+    snprintf(path, sizeof path, "save/slot%d.info", n);
+    if ((f = fopen(path, "r")) != 0) {
+        while (fgets(line, sizeof line, f)) {
+            char *v = index(line, '=');
+            line[strcspn(line, "\r\n")] = 0;
+            if (!v)
+                continue;
+            *v++ = 0;
+            if (!strcmp(line, "name"))
+                snprintf(si->name, sizeof si->name, "%s", v);
+            else if (!strcmp(line, "role"))
+                snprintf(role, sizeof role, "%s", v);
+            else if (!strcmp(line, "race"))
+                snprintf(race, sizeof race, "%s", v);
+            else if (!strcmp(line, "where"))
+                snprintf(where, sizeof where, "%s", v);
+            else if (!strcmp(line, "xl"))
+                snprintf(xl, sizeof xl, "%s", v);
+            else if (!strcmp(line, "turn"))
+                snprintf(turn, sizeof turn, "%s", v);
+        }
+        fclose(f);
     }
-    closedir(d);
-    return n;
+    if (role[0])
+        snprintf(si->desc, sizeof si->desc, "%s the %s %s, XL %s, %s, T:%s", si->name, race, role, xl, where,
+                 turn);
+    else
+        snprintf(si->desc, sizeof si->desc, "%s", si->name);
+}
+
+/* while playing: what the start screen shows for this slot */
+static void slot_write_info(void)
+{
+    char path[64];
+    FILE *f;
+
+    if (!program_state.in_moveloop || program_state.gameover)
+        return;
+    snprintf(path, sizeof path, "save/slot%d.info", trimui_slot);
+    if (!(f = fopen(path, "w")))
+        return;
+    fprintf(f, "name=%s\nrole=%s\nrace=%s\nxl=%d\nwhere=%s %d\nturn=%ld\n", plname,
+            (flags.female && urole.name.f) ? urole.name.f : urole.name.m, urace.adj, u.ulevel,
+            In_endgame(&u.uz) ? "the Planes" : dungeons[u.uz.dnum].dname, depth(&u.uz), moves);
+    fclose(f);
+}
+
+static void slot_delete(int n)
+{
+    char path[64];
+    snprintf(path, sizeof path, "save/slot%d", n);
+    (void) unlink(path);
+    snprintf(path, sizeof path, "save/slot%d.info", n);
+    (void) unlink(path);
+}
+
+static int slots_custom(TuiList *L, const Tev *ev)
+{
+    static const char *const yesno[] = {"Delete", "Keep"};
+    char q[BUFSZ];
+    int n;
+
+    if (ev->type != TEV_BTN || ev->btn != BI_X || L->cursor >= NSLOTS)
+        return TL_NO;
+    n = L->cursor + 1;
+    if (!slot_saved(n))
+        return TL_HANDLED;
+    snprintf(q, sizeof q, "Delete the game in slot %d for good?", n);
+    if (tui_choice(q, yesno, "yn", 2, 1) == 0) {
+        slot_delete(n);
+        L->result = -2; /* draw the list again */
+        return TL_EXIT;
+    }
+    tui_input_flush();
+    return TL_HANDLED;
 }
 
 static void trimui_askname(void)
 {
-    char saves[20][PL_NSIZ], buf[BUFSZ];
-    int n = list_saves(saves, 20), i, r;
+    SlotInfo si[NSLOTS];
+    TuiItem items[NSLOTS + 1];
+    char texts[NSLOTS][BUFSZ], buf[BUFSZ];
+    char labels[NSLOTS][16];
+    TuiList L;
+    int i, r, cur = 0;
 
-    if (n) {
-        TuiItem items[24];
-        char texts[24][BUFSZ];
-        TuiList L;
-        memset(items, 0, sizeof items);
-        for (i = 0; i < n; i++) {
-            snprintf(texts[i], BUFSZ, "Continue as %s", saves[i]);
-            items[i].text = texts[i];
-            items[i].selectable = 1;
-        }
-        items[n].text = (char *) "New game";
-        items[n].selectable = 1;
-        items[n + 1].text = (char *) "Exit";
-        items[n + 1].selectable = 1;
-        memset(&L, 0, sizeof L);
-        L.title = "Welcome to Trimhack";
-        L.items = items;
-        L.n = n + 2;
-        L.how = TUI_PICK_ONE;
-        L.hint = "A: choose";
-        r = tui_list_run(&L);
-        tui_input_flush();
-        if (r == n + 1 || (r < 0 && program_state.done_hup)) {
-            trimui_exit_nhwindows((char *) 0);
-            nh_terminate(EXIT_SUCCESS);
-        }
-        if (r >= 0 && r < n) {
-            snprintf(plname, PL_NSIZ, "%s", saves[r]);
-            snprintf(tui_cfg.lastname, sizeof tui_cfg.lastname, "%s", plname);
-            tui_cfg_save();
-            return;
-        }
+again:
+    memset(items, 0, sizeof items);
+    for (i = 0; i < NSLOTS; i++) {
+        slot_read(i + 1, &si[i]);
+        snprintf(labels[i], sizeof labels[i], "Slot %d", i + 1);
+        snprintf(texts[i], BUFSZ, "%s", si[i].used ? si[i].desc : "- empty: new game -");
+        items[i].text = texts[i];
+        items[i].right = labels[i];
+        items[i].color = si[i].used ? COL_TEXT : COL_DIM;
+        items[i].selectable = 1;
+    }
+    items[NSLOTS].text = (char *) "Exit";
+    items[NSLOTS].selectable = 1;
+    memset(&L, 0, sizeof L);
+    L.title = "Trimhack - pick a save slot";
+    L.items = items;
+    L.n = NSLOTS + 1;
+    L.cursor = cur;
+    L.how = TUI_PICK_ONE;
+    L.custom = slots_custom;
+    L.hint = "A: play this slot   X: delete the saved game";
+    r = tui_list_run(&L);
+    tui_input_flush();
+    if (r == -2) {
+        cur = L.cursor;
+        goto again;
+    }
+    if (r == NSLOTS || r < 0) {
+        if (r < 0 && !program_state.done_hup)
+            goto again;
+        trimui_exit_nhwindows((char *) 0);
+        nh_terminate(EXIT_SUCCESS);
+    }
+    trimui_slot = r + 1;
+    if (si[r].used) { /* continue: NetHack restores save/slotN */
+        snprintf(plname, PL_NSIZ, "%s", si[r].name);
+        return;
     }
     snprintf(buf, sizeof buf, "%s", tui_cfg.lastname[0] ? tui_cfg.lastname : "Hero");
-    if (!tui_osk("Who are you?", buf, PL_NSIZ - 1, NULL) || !buf[0])
-        snprintf(buf, sizeof buf, "%s", tui_cfg.lastname[0] ? tui_cfg.lastname : "Hero");
+    if (!tui_osk("Who are you?", buf, PL_NSIZ - 1, NULL) || !buf[0]) {
+        if (program_state.done_hup)
+            snprintf(buf, sizeof buf, "Hero");
+        else
+            goto again;
+    }
     tui_input_flush();
     snprintf(plname, PL_NSIZ, "%s", buf);
     snprintf(tui_cfg.lastname, sizeof tui_cfg.lastname, "%s", plname);

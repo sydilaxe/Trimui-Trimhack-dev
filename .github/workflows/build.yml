@@ -105,8 +105,8 @@ jobs:
           mkdir -p build/shots
           cd build/desktop
           s=../shots
-          # name (keyboard), pick for me, play, the intro; then the command popup, inventory, game menu
-          echo "START A A A shot:$s/1-tiles X shot:$s/2-commands B Y shot:$s/3-inventory B START shot:$s/4-menu B" > ../play1.txt
+          # slot 1, name (keyboard), pick for me, play, the intro; then the command popup, inventory, game menu
+          echo "A START A A A shot:$s/1-tiles X shot:$s/2-commands B Y shot:$s/3-inventory B START shot:$s/4-menu B" > ../play1.txt
           HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=../play1.raw \
             TRIMHACK_WINDOWED=1 TRIMHACK_SCRIPT=../play1.txt timeout 60 ./trimhack 2>&1 | tee ../play1.log
           grep -q "^Trimhack $(make -s -C ../.. version) " ../play1.log
@@ -114,24 +114,33 @@ jobs:
           grep -q "sound through disk" ../play1.log
           grep -q "ambience 1$" ../play1.log   # the first level is a cave
           # the script ends as if MustardOS closed the game: it must have saved
-          ls save/ | grep -Eqx "[0-9]+Hero"   # <uid><name>
-          # start again: the save is offered, continue it, switch to text
+          test -f save/slot1 && grep -qx "name=Hero" save/slot1.info
+          # start again: slot 1 is listed, continue it, look around, overview, switch to text
           echo "shot:$s/5-continue A A pan:W pan:W shot:$s/6-look R3 shot:$s/7-overview R3 START S S S S S A shot:$s/8-text" > ../play2.txt
           HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy TRIMHACK_WINDOWED=1 \
             TRIMHACK_SCRIPT=../play2.txt timeout 60 ./trimhack
           grep -q "^tiles=0" trimhack.cfg
-          for n in 1-tiles 2-commands 3-inventory 4-menu 5-continue 6-look 7-overview 8-text; do test -s $s/$n.bmp; done
+          # a second hero in slot 2 (typed on the on-screen keyboard), then slot 2 deleted
+          echo "S A B B B B k:Z k:o k:e START A A A" > ../play4.txt
+          HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy TRIMHACK_WINDOWED=1 \
+            TRIMHACK_SCRIPT=../play4.txt timeout 60 ./trimhack
+          test -f save/slot1 && test -f save/slot2 && grep -qx "name=Zoe" save/slot2.info
+          echo "shot:$s/9-slots S X W A" > ../play5.txt
+          HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy TRIMHACK_WINDOWED=1 \
+            TRIMHACK_SCRIPT=../play5.txt timeout 60 ./trimhack
+          test -f save/slot1 && test ! -f save/slot2
+          for n in 1-tiles 2-commands 3-inventory 4-menu 5-continue 6-look 7-overview 8-text 9-slots; do test -s $s/$n.bmp; done
       - name: The game saves when MustardOS closes it (SIGTERM while waiting for a button)
         run: |
           cd build/desktop
           rm -rf save && mkdir save
-          echo "START A A A hold" > ../play3.txt
+          echo "A START A A A hold" > ../play3.txt
           printf '#!/bin/sh\ntouch ../woke\n' > ../woke.sh
           HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy TRIMHACK_WINDOWED=1 \
             TRIMHACK_SCREEN_WAKE="$PWD/../woke.sh" TRIMHACK_SCRIPT=../play3.txt \
             timeout -s TERM 8 ./trimhack > ../play3.log 2>&1 || true
           cat ../play3.log
-          ls save/ | grep -Eqx "[0-9]+Hero"   # <uid><name>
+          test -f save/slot1 && grep -q "^name=." save/slot1.info
           # the screen wake ran and the renderer was rebuilt while the game sat waiting
           grep -q "screen wake run" ../play3.log
           grep -q "renderer rebuilt after the screen wake" ../play3.log

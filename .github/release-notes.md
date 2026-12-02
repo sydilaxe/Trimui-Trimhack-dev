@@ -13,6 +13,9 @@ version keeps your saved games, scores, `.nethackrc` and button choices (`trimha
 - Y: inventory; A on an item offers what to do with it. A on the map: stairs, pick up, or search.
 - Prompts are lists, buttons, a direction prompt or an on-screen keyboard.
 
+**Save slots**
+- Five slots on the start screen, each showing its hero; A plays a slot, X deletes its game.
+
 **Sound**
 - Effects for fighting, doors, kicks, stairs, levelling up, eating, drinking, praying, dying and picking
   things up; a cave ambience made live that changes in the Mines, Minetown, Sokoban, the Oracle, Medusa
