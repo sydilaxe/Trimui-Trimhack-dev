@@ -38,6 +38,13 @@ SOUND
   Volumes: START > Sound volumes. The effects are WAV files in sounds/ (yours
   can replace them) and sounds/sounds.txt says which message plays which.
 
+UPDATES
+  With Wi-Fi on, Trimhack checks for a new version when it starts. If there is
+  one, the slot screen shows "Update to vX": choose it, and Trimhack downloads
+  it and restarts. START > Check for updates does the same during a game (it
+  saves your game first). Your saves, scores, options and settings are never
+  touched. To turn the check off, set TRIMHACK_UPDATE=0 in launch.sh.
+
 SAVE SLOTS
   Five slots. The start screen shows each slot's hero; A plays it (an empty
   slot starts a new game), X deletes the saved game in a slot.

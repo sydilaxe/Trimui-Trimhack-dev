@@ -5,7 +5,8 @@ with the buttons alone.
 
 Copy `Trimhack-mustardos.muxapp` into the `ARCHIVE` folder of the first SD card, install it from
 **Applications → Archive Manager**, then open **Applications → Trimhack**. Installing over an older
-version keeps your saved games, scores, `.nethackrc` and button choices (`trimhack.cfg`).
+version keeps your saved games, scores, `.nethackrc` and button choices (`trimhack.cfg`). From this
+version on, Trimhack can also update itself over Wi-Fi.
 
 **Playing**
 - Tiles (NetHack's own set at 2×) or text with line-drawn walls; START → game menu to switch, zoom, save.
@@ -16,6 +17,10 @@ version keeps your saved games, scores, `.nethackrc` and button choices (`trimha
 **Fendeep**
 - Trimhack's own painted tileset, a third map style next to NetHack's tiles and text (START → Map style;
   remembered). Terrain, traps, effects and every object painted; monsters come in a later release.
+
+**Updates over Wi-Fi**
+- Installed copies update themselves from here: the slot screen offers a newer release, or START →
+  Check for updates. Saves, scores, options and settings are kept.
 
 **Save slots**
 - Five slots on the start screen, each showing its hero; A plays a slot, X deletes its game.

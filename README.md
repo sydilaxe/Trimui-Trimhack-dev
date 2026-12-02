@@ -141,6 +141,18 @@ and `VERSION` carry it, and publishes `Trimhack-mustardos.muxapp` and its `.sha2
 [`.github/release-notes.md`](.github/release-notes.md). Afterwards bump `src/version.h` and the
 **Latest release** line above together (CI checks they match).
 
+## Updates
+
+[`src/update.c`](src/update.c) and [`src/net.c`](src/net.c) are the updater the other sydilaxe apps share
+(Mbed TLS for HTTPS, pinned and checked by SHA-256 at build time; `cacert.pem` beside the game). It
+asks `api.github.com` for this repository's latest release and, if it is newer than the game,
+downloads `Trimhack-mustardos.muxapp` and swaps the changed files in, each checked before any is
+replaced. It never writes the player's files: `save/`, `dumplog/`, `.nethackrc`, `trimhack.cfg`,
+`record`, `logfile`, `xlogfile`, `perm`, `log.txt`. Then the game exits with status 75 and `launch.sh`
+starts the new one. The check is on by default on the device (`TRIMHACK_UPDATE=0` in `launch.sh` turns
+it off) and off on the desktop (`TRIMHACK_UPDATE=1` turns it on). `make update-test` and
+`make update-game-test` run it all against a local fake GitHub (`tools/fake_github.py`).
+
 ## Files on the device
 
 | File | |

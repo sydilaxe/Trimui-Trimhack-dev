@@ -397,7 +397,7 @@ void tui_input_init(void)
 /* Testing without a device: TRIMHACK_SCRIPT=file plays a list of inputs,
  * one per word: A B X Y L1 R1 L2 R2 F1 F2 SELECT START MENU, N NE E SE S SW
  * W NW (directions), k:c (a key), shot:name (canvas to name.bmp), quit,
- * hold (stop reading: wait for real input), pan:<dir> (right stick). */
+ * hold (stop reading: wait for real input), pan:<dir> (right stick), wait:ms. */
 static FILE *script;
 static int script_next(Tev *ev)
 {
@@ -436,6 +436,11 @@ static int script_next(Tev *ev)
                 SDL_FreeSurface(s);
             }
             continue;
+        }
+        if (!strncmp(w, "wait:", 5)) { /* let time pass (a background check, say) */
+            SDL_Delay((Uint32) atoi(w + 5));
+            ev->type = TEV_NONE;
+            return 1;
         }
         if (!strncmp(w, "pan:", 4)) {
             for (i = 0; i < 8; i++)
@@ -490,7 +495,7 @@ int tui_wait(Tev *ev, int timeout_ms)
         return 1;
 
     for (;;) {
-        int wait, dl;
+        int wait, dl, idle;
         timers();
         if (qh != qt) {
             *ev = q[qh];
@@ -510,12 +515,19 @@ int tui_wait(Tev *ev, int timeout_ms)
         dl = tui_gfx_tick();
         if (dl >= 0 && (wait < 0 || dl < wait))
             wait = dl;
-        if (wait < 0)
+        idle = wait < 0;
+        if (idle)
             wait = 1000; /* wake now and then anyway */
         if (SDL_WaitEventTimeout(&e, wait)) {
             handle(&e);
             while (SDL_PollEvent(&e))
                 handle(&e);
+        } else if (idle && qh == qt) {
+            /* a second with nothing: a tick, so screens can show what changed
+             * meanwhile (the update check, say); everyone ignores TEV_NONE */
+            memset(ev, 0, sizeof *ev);
+            ev->type = TEV_NONE;
+            return 1;
         }
     }
 }

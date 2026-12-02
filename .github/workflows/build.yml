@@ -54,13 +54,17 @@ jobs:
           ls -l $m
           for f in trimhack launch.sh mux_launch.sh wake_screen.sh glyph/trimhack.svg nhdat nhtiles.bmp \
                    sysconf nethackrc.default DejaVuSansMono.ttf README.txt NetHack-LICENSE.txt VERSION \
-                   sounds/sounds.txt sounds/hit.wav sounds/stairs.wav sounds/pickup.wav sounds/pray.wav fendeep.bmp; do
+                   sounds/sounds.txt sounds/hit.wav sounds/stairs.wav sounds/pickup.wav sounds/pray.wav fendeep.bmp \
+                   cacert.pem LICENSE-mbedtls.txt; do
             unzip -l $m | grep -q "Trimhack/$f$" || { echo "::error::$m has no $f"; exit 1; }
           done
           # the player's files must not be in the package (installing over would wipe them)
           for f in .nethackrc trimhack.cfg record logfile xlogfile perm; do
             if unzip -l $m | grep -q "Trimhack/$f$"; then echo "::error::$m carries $f"; exit 1; fi
           done
+          # the updater checks this repository for this file
+          strings $b | grep -qx "sydilaxe/Trimui-Trimhack-dev" || { echo "::error::the updater doesn't name this repository"; exit 1; }
+          strings $b | grep -q "Trimhack-mustardos.muxapp" || { echo "::error::the updater doesn't name the package"; exit 1; }
           # the version the package and binary carry
           test "$(unzip -p $m Trimhack/VERSION)" = "$v" || { echo "::error::the package's VERSION isn't $v"; exit 1; }
           strings $b | grep -qx "$v" || { echo "::error::the binary doesn't carry version $v"; exit 1; }
@@ -130,6 +134,10 @@ jobs:
             TRIMHACK_SCRIPT=../play5.txt timeout 60 ./trimhack
           test -f save/slot1 && test ! -f save/slot2
           for n in 1-tiles 2-commands 3-inventory 4-menu 5-continue 6-look 7-overview 8-fendeep 9-slots; do test -s $s/$n.bmp; done
+      - name: Self-update against a local fake GitHub (the updater, then from inside the game)
+        run: |
+          make update-test
+          make update-game-test
       - name: The game saves when MustardOS closes it (SIGTERM while waiting for a button)
         run: |
           cd build/desktop
