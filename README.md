@@ -3,6 +3,8 @@
 [NetHack 3.6.7](https://github.com/NetHack/NetHack) for the **TrimUI Brick, Brick Hammer and Brick Pro**
 under **MustardOS (muOS)**, played with the buttons alone: no keyboard needed.
 
+**Latest release:** [v0.1.0](../../releases/tag/v0.1.0) · [all releases](../../releases)
+
 Trimhack is a new NetHack window port (`trimui`, in [`src/`](src)) drawn with SDL2:
 
 - **Tiles or text.** NetHack's own 16×16 tileset shown at 2× (default), or coloured text with
@@ -42,7 +44,8 @@ the A/B layout setting), detected at run time on the Brick and the Brick Pro —
 
 ## Install
 
-1. Get `Trimhack-mustardos.muxapp` (GitHub Actions artifact, or a release).
+1. Get `Trimhack-mustardos.muxapp` from the [latest release](../../releases/latest) (or a GitHub Actions
+   build's artifacts).
 2. Copy it into `ARCHIVE/` at the root of the SD card.
 3. MustardOS: **Applications > Archive Manager**, install it. It lands in `MUOS/application/Trimhack/`.
 
@@ -74,6 +77,17 @@ How it is put together:
 Desktop keys (for testing): arrows move, Enter = A, Esc = B, Tab = X, Insert = Y, PgUp/PgDn = L1/R1,
 Home/End = L2/R2, F1/F2, F9 = SELECT, F10 = START, and letters go straight to NetHack.
 `TRIMHACK_SCRIPT=file` plays scripted button presses and saves screenshots (see `src/tui_input.c`).
+
+## Versions and releases
+
+The version is `TRIMHACK_VERSION` in [`src/version.h`](src/version.h) (`make version` prints it); the
+game menu's title and `log.txt` show it, and the package carries it in `VERSION`.
+
+To release: push a tag `vX.Y.Z` (or create a release on GitHub, or run the **build** workflow by hand
+with `release_tag` filled in). CI builds the package **as the tag's version**, checks that the binary
+and `VERSION` carry it, and publishes `Trimhack-mustardos.muxapp` and its `.sha256` with
+[`.github/release-notes.md`](.github/release-notes.md). Afterwards bump `src/version.h` and the
+**Latest release** line above together (CI checks they match).
 
 ## Files on the device
 

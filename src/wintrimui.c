@@ -13,6 +13,7 @@
  * Prompts are popups: item pickers built from NetHack's "[abc or ?*]",
  * a direction prompt, yes/no buttons, an on-screen keyboard for text. */
 #include "tui_ui.h"
+#include "version.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -1795,6 +1796,7 @@ static void trimui_init_nhwindows(int *argcp, char **argv)
 {
     (void) argcp;
     (void) argv;
+    fprintf(stderr, "Trimhack %s (NetHack 3.6.7)\n", TRIMHACK_VERSION);
     tui_cfg_load();
     if (!tui_gfx_init()) {
         fprintf(stderr, "trimhack: no screen\n");

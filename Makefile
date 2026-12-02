@@ -14,7 +14,8 @@
 
 NAME     := Trimhack
 APP      := trimhack
-VERSION  ?= dev
+# the version: src/version.h, or VERSION=x.y.z (a release is built as its tag's version)
+VERSION  ?= $(shell sed -n 's/^\#define TRIMHACK_VERSION "\([^"]*\)".*/\1/p' src/version.h)
 NHTAG    := NetHack-3.6.7_Released
 NHURL    := https://github.com/NetHack/NetHack.git
 NH       := build/nethack
@@ -72,6 +73,13 @@ DATDLB   := help hh cmdhelp keyhelp history opthelp wizhelp dungeon tribute \
 DATNODLB := license symbols
 
 all: desktop
+
+# the objects depend on the version they were built as
+build/version.stamp: FORCE
+	@mkdir -p build
+	@echo '$(VERSION)' | cmp -s - $@ || echo '$(VERSION)' > $@
+FORCE:
+build/obj-desktop/wintrimui.o build/obj-device/wintrimui.o: build/version.stamp
 
 # ---------------------------------------------------------------- NetHack source
 $(NH)/.patched: patches/nethack-3.6.7-trimui.patch
@@ -165,6 +173,7 @@ package: build/device/$(APP) $(NH)/.hostdata
 	cp package/glyph/$(APP).svg build/mux/$(NAME)/glyph/
 	chmod +x build/mux/$(NAME)/launch.sh build/mux/$(NAME)/mux_launch.sh \
 	   build/mux/$(NAME)/wake_screen.sh build/mux/$(NAME)/$(APP)
+	echo $(VERSION) > build/mux/$(NAME)/VERSION
 	cd build/mux && zip -qr ../$(NAME)-mustardos.muxapp $(NAME)
 	@if unzip -Z1 build/$(NAME)-mustardos.muxapp | grep -E '^/|(^|/)\.\.(/|$$)'; then \
 	   echo "bad paths in the archive" && exit 1; fi
@@ -176,10 +185,13 @@ install: package
 	cp -r build/mux/$(NAME)/. "$(SD)/MUOS/application/$(NAME)/"
 	sync
 
+version:
+	@echo $(VERSION)
+
 clean:
 	rm -rf build/obj-desktop build/obj-device build/desktop build/device build/sdl2 build/mux build/*.muxapp
 
 distclean:
 	rm -rf build
 
-.PHONY: all desktop device run gamefiles gamedir gamedir-desktop package install clean distclean hostdata
+.PHONY: version all desktop device run gamefiles gamedir gamedir-desktop package install clean distclean hostdata
