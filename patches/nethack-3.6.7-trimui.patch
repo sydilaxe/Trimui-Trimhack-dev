@@ -69,6 +69,23 @@ diff -ruN a/src/windows.c b/src/windows.c
  #ifdef TTY_GRAPHICS
      { &tty_procs, win_tty_init CHAINR(0) },
  #endif
+diff -ruN a/sys/unix/unixmain.c b/sys/unix/unixmain.c
+--- a/sys/unix/unixmain.c	2026-12-02 00:23:55.413821237 +0000
++++ b/sys/unix/unixmain.c	2026-12-02 00:23:55.429860148 +0000
+@@ -549,7 +549,13 @@
+      * Note that we trust the user here; it is possible to play under
+      * somebody else's name.
+      */
++#ifdef TRIMUI_GRAPHICS
++    /* trimui: always ask (and offer the saved games): MustardOS runs every
++       app as root, which would otherwise name every hero "root" */
++    if (0) {
++#else
+     if (!*plname) {
++#endif
+         register const char *s;
+ 
+         s = nh_getenv("USER");
 diff -ruN a/util/makedefs.c b/util/makedefs.c
 --- a/util/makedefs.c	2026-12-01 12:22:08.914706004 +0000
 +++ b/util/makedefs.c	2026-12-01 12:22:08.936576821 +0000
