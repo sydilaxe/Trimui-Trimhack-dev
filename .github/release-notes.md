@@ -13,6 +13,16 @@ version keeps your saved games, scores, `.nethackrc` and button choices (`trimha
 - Y: inventory; A on an item offers what to do with it. A on the map: stairs, pick up, or search.
 - Prompts are lists, buttons, a direction prompt or an on-screen keyboard.
 
+**Sound**
+- Effects for fighting, doors, kicks, stairs, levelling up, eating, drinking, praying, dying and picking
+  things up; a cave ambience made live that changes in the Mines, Minetown, Sokoban, the Oracle, Medusa
+  and the castle, Gehennom, the quest, the towers and the Planes. START → Sound volumes.
+- The effects are WAV files in `sounds/`: replace any with your own; `sounds/sounds.txt` maps messages to them.
+
+**Brick Pro**
+- The right stick looks around the map, R3 shows the whole level, L3 comes back to the hero.
+- The screen wake now runs on a timer, so the screen comes on while the first menu waits.
+
 **Logs**
 - `log.txt` in `MUOS/application/Trimhack/` has the game's output from the last run: send it with any report.
 

@@ -122,6 +122,14 @@ build/obj-desktop/%.o: %.c $(NH)/.hostdata $(wildcard src/*.h) | build/obj-deskt
 build/desktop/$(APP): $(DESK_OBJ) | build/desktop
 	$(CC) -o $@ $(DESK_OBJ) $(shell sdl2-config --libs) -lm
 
+# renders every ambience and effect through SDL's disk driver (no device needed)
+audiotest: build/audiotest gamedir-desktop
+	cd build/desktop && SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=../audiotest.raw ../audiotest
+
+build/audiotest: tools/audiotest.c src/tui_audio.c src/tui_cfg.c src/tui.h
+	$(CC) -O2 -std=gnu11 -Wall $(SDL_DESK) -Isrc -Ithird_party/brick -o $@ tools/audiotest.c \
+		src/tui_audio.c src/tui_cfg.c $(shell sdl2-config --libs) -lm
+
 run: desktop gamedir-desktop
 	cd build/desktop && TRIMHACK_WINDOWED=1 NETHACKDIR=$$PWD ./$(APP)
 
@@ -147,10 +155,18 @@ build/obj-desktop build/obj-device build/desktop build/device:
 	mkdir -p $@
 
 # ---------------------------------------------------------------- game folder
-# DEST gets the game's read-only files (data, config, font, tiles)
-gamefiles:
+# the sound effects, made by tools/gensounds.py
+SOUNDS   := hit miss kill hurt door_open door_close door_locked kick stairs levelup eat drink \
+	pray death pickup coins
+build/sounds/.made: tools/gensounds.py
+	python3 tools/gensounds.py build/sounds
+	touch $@
+
+# DEST gets the game's read-only files (data, config, font, tiles, sounds)
+gamefiles: build/sounds/.made
 	@test -n "$(DEST)" || (echo "usage: make gamefiles DEST=dir" && exit 1)
-	mkdir -p $(DEST)
+	mkdir -p $(DEST)/sounds
+	cp $(addprefix build/sounds/,$(addsuffix .wav,$(SOUNDS))) package/sounds.txt $(DEST)/sounds/
 	cp $(NH)/dat/nhdat $(NH)/dat/nhtiles.bmp $(addprefix $(NH)/dat/,$(DATNODLB)) $(DEST)/
 	cp package/sysconf package/DejaVuSansMono.ttf package/DejaVu-LICENSE.txt $(DEST)/
 	cp package/nethackrc $(DEST)/nethackrc.default
@@ -194,4 +210,4 @@ clean:
 distclean:
 	rm -rf build
 
-.PHONY: version all desktop device run gamefiles gamedir gamedir-desktop package install clean distclean hostdata
+.PHONY: version all desktop device run audiotest gamefiles gamedir gamedir-desktop package install clean distclean hostdata

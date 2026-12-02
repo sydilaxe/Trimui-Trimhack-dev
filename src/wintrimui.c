@@ -47,6 +47,9 @@ typedef struct {
 static Cell mapc[COLNO][ROWNO];
 static int curs_x = 1, curs_y = 0;
 static int cam_x = 1, cam_y = 0;
+/* right stick panning (cells off the camera), and the whole-level overview */
+static int pan_x, pan_y;
+static boolean overview;
 static boolean show_cursor;
 static boolean gfx_up;
 
@@ -78,6 +81,7 @@ static const int tile_cells[] = {24, 32, 40, 48, 64};
 #define NTZOOM 5
 
 static void draw_scene_cursor(void);
+static void on_quit(void);
 
 static char *tui_strdup(const char *s)
 {
@@ -188,6 +192,18 @@ static int st_h(void)
 
 static void cell_size(int *cw, int *ch)
 {
+    if (overview) { /* the whole level on the screen */
+        int ah = tui_H - msg_h() - st_h(), c = tui_W / (COLNO - 1);
+        if (tiles_on()) {
+            if (ah / ROWNO < c)
+                c = ah / ROWNO;
+            *cw = *ch = c;
+        } else {
+            *cw = c;
+            *ch = ah / ROWNO;
+        }
+        return;
+    }
     if (tiles_on()) {
         int z = tui_cfg.tzoom < 0 || tui_cfg.tzoom >= NTZOOM ? 1 : tui_cfg.tzoom;
         *cw = *ch = tile_cells[z];
@@ -311,6 +327,30 @@ static void draw_map(void)
     cols = tui_W / cw;
     rows = ah / ch;
     follow_camera(cols, rows);
+    {
+        /* the right stick's panning, kept inside the level */
+        int fx = cam_x, fy = cam_y;
+        if (cols < COLNO - 1) {
+            cam_x += pan_x;
+            if (cam_x < 1)
+                cam_x = 1;
+            if (cam_x > COLNO - cols)
+                cam_x = COLNO - cols;
+        }
+        if (rows < ROWNO) {
+            cam_y += pan_y;
+            if (cam_y < 0)
+                cam_y = 0;
+            if (cam_y > ROWNO - rows)
+                cam_y = ROWNO - rows;
+        }
+        pan_x = cam_x - fx;
+        pan_y = cam_y - fy;
+        cam_x = fx; /* the follow state stays the hero's */
+        cam_y = fy;
+    }
+    cam_x += pan_x;
+    cam_y += pan_y;
     ox = (tui_W - cols * cw) / 2;
     oy = ay + (ah - rows * ch) / 2;
     size = tui_size_for_cell(cw, ch);
@@ -355,6 +395,8 @@ static void draw_map(void)
         Uint32 cc = trimui_in_getpos ? TUI_RGB(255, 80, 80) : TUI_RGB(255, 230, 120);
         tui_frame(px - 1, py - 1, cw + 2, ch + 2, cc, trimui_in_getpos ? 3 : 2);
     }
+    cam_x -= pan_x;
+    cam_y -= pan_y;
 }
 
 static void draw_messages(void)
@@ -457,6 +499,13 @@ static void draw_badges(void)
 
     if (!gfx_up || !program_state.in_moveloop || trimui_in_getpos)
         return;
+    if (overview || pan_x || pan_y) {
+        const char *m = overview ? (pan_x || pan_y ? "Overview - L3: back to me" : "Overview - R3: close")
+                                 : "Looking around - L3: back to me";
+        int mw = tui_text_w(s, m) + 16;
+        tui_blend(6, y, mw, tui_line(s) + 4, COL_PANEL, 190);
+        tui_text(14, y + 2, s, m, COL_TITLE);
+    }
     a = context_action(&k);
     snprintf(buf, sizeof buf, "A: %s", a);
     w = tui_text_w(s, buf) + 16;
@@ -606,9 +655,95 @@ static void message(const char *s)
         msg_line(p);
 }
 
+/* ------------------------------------------------------------------ sound */
+/* which ambience this level has */
+static int pick_ambience(void)
+{
+    s_level *sl;
+
+    if (!program_state.in_moveloop || program_state.gameover)
+        return AMB_NONE;
+    if (In_endgame(&u.uz)) {
+        if (Is_earthlevel(&u.uz))
+            return AMB_EARTH;
+        if (Is_airlevel(&u.uz))
+            return AMB_AIR;
+        if (Is_firelevel(&u.uz))
+            return AMB_FIRE;
+        if (Is_waterlevel(&u.uz))
+            return AMB_WATER;
+        return AMB_ASTRAL;
+    }
+    if (In_V_tower(&u.uz) || Is_knox(&u.uz) || In_W_tower(u.ux, u.uy, &u.uz))
+        return AMB_TOWER;
+    if (Is_juiblex_level(&u.uz))
+        return AMB_WATER;
+    if (In_hell(&u.uz))
+        return AMB_GEHENNOM;
+    if (In_sokoban(&u.uz))
+        return AMB_SOKOBAN;
+    if (In_quest(&u.uz))
+        return AMB_QUEST;
+    if (In_mines(&u.uz)) {
+        sl = Is_special(&u.uz);
+        return sl && !strncmp(sl->proto, "minetn", 6) ? AMB_TOWN : AMB_MINES;
+    }
+    if (Is_medusa_level(&u.uz) || Is_stronghold(&u.uz))
+        return AMB_WATER;
+    if (Is_oracle_level(&u.uz))
+        return AMB_ORACLE;
+    return AMB_CAVE;
+}
+
+/* sounds for what changed since the last input: a new level (stairs), a new
+ * experience level, things or gold put into the pack */
+static struct {
+    boolean valid;
+    int ledger, ulevel;
+    long items, gold;
+} snap;
+
+static void game_sounds(void)
+{
+    struct obj *o;
+    long items = 0, gold;
+    int led;
+
+    if (!program_state.in_moveloop || program_state.gameover) {
+        snap.valid = FALSE;
+        tui_ambience(AMB_NONE);
+        return;
+    }
+    for (o = invent; o; o = o->nobj)
+        if (o->oclass != COIN_CLASS)
+            items += o->quan;
+    gold = money_cnt(invent);
+    led = ledger_no(&u.uz);
+    if (snap.valid) {
+        if (led != snap.ledger)
+            tui_sfx("stairs");
+        else {
+            if (items > snap.items)
+                tui_sfx("pickup");
+            if (gold > snap.gold)
+                tui_sfx("coins");
+        }
+        if (u.ulevel > snap.ulevel)
+            tui_sfx("levelup");
+    }
+    snap.valid = TRUE;
+    snap.ledger = led;
+    snap.ulevel = u.ulevel;
+    snap.items = items;
+    snap.gold = gold;
+    tui_ambience(pick_ambience());
+}
+
 /* the player is about to be asked for input: what is shown has been seen */
 static void input_starts(void)
 {
+    game_sounds();
+    tui_sound_turn();
     msg_suppress = 0;
     fresh = 0;
     msg_turn_new = 1;
@@ -746,6 +881,7 @@ static void trimui_putstr(winid win, int attr, const char *str)
     case NHW_MESSAGE:
         if (!(attr & ATR_NOHISTORY))
             hist_add(str);
+        tui_sound_message(str);
         message(str);
         break;
     case NHW_STATUS:
@@ -1025,7 +1161,9 @@ static void controls_help(void)
         "X                Command popup (all commands, by tab)",
         "Y                Inventory (A on an item: use it)",
         "SELECT           Message log",
-        "START / MENU     Game menu (save, zoom, tiles, options)",
+        "START / MENU     Game menu (save, zoom, tiles, sound, options)",
+        "Right stick      Look around the map (Brick Pro)",
+        "R3 / L3          Whole-level overview / back to me (Brick Pro)",
         "",
         "Assigning buttons: open the command popup with X, move to",
         "a command and press L1, R1, L2, R2, F1 or F2.",
@@ -1048,6 +1186,49 @@ static void controls_help(void)
     for (i = 0; i < n; i++)
         lines[i] = buf[i];
     tui_textview("Trimhack controls", lines, n);
+}
+
+static void sound_menu(void)
+{
+    TuiItem items[2];
+    TuiList L;
+    char r0[16], r1[16];
+    int r = 0;
+
+    for (;;) {
+        memset(items, 0, sizeof items);
+        snprintf(r0, sizeof r0, "%d / 10", tui_cfg.sfx);
+        snprintf(r1, sizeof r1, "%d / 10", tui_cfg.amb);
+        items[0].text = (char *) "Sound effects";
+        items[0].right = r0;
+        items[1].text = (char *) "Cave ambience";
+        items[1].right = r1;
+        items[0].selectable = items[1].selectable = 1;
+        memset(&L, 0, sizeof L);
+        L.title = "Sound";
+        L.items = items;
+        L.n = 2;
+        L.cursor = r;
+        L.how = TUI_PICK_ONE;
+        L.hint = "A: change   B: back";
+        r = tui_list_run(&L);
+        if (r < 0)
+            break;
+        {
+            long v = r ? tui_cfg.amb : tui_cfg.sfx;
+            if (tui_count_pick(r ? "Ambience volume (0-10)" : "Effects volume (0-10)", &v, 10)) {
+                if (r)
+                    tui_cfg.amb = (int) v;
+                else
+                    tui_cfg.sfx = (int) v;
+                tui_audio_volumes();
+                tui_cfg_save();
+                if (!r)
+                    tui_sfx("pickup"); /* a sample at the new level */
+            }
+        }
+    }
+    tui_input_flush();
 }
 
 static void cycle_zoom(int d)
@@ -1075,7 +1256,10 @@ static int run_cmd(const TuiCmd *c)
             cycle_zoom(1);
         else if (!strcmp(c->keys, "!zoomout"))
             cycle_zoom(-1);
-        else if (!strcmp(c->keys, "!walls")) {
+        else if (!strcmp(c->keys, "!overview")) {
+            overview = !overview;
+            pan_x = pan_y = 0;
+        } else if (!strcmp(c->keys, "!walls")) {
             tui_cfg.boxwalls = !tui_cfg.boxwalls;
             tui_cfg_save();
         } else if (!strcmp(c->keys, "!tiles")) {
@@ -1087,6 +1271,8 @@ static int run_cmd(const TuiCmd *c)
             }
         } else if (!strcmp(c->keys, "!controls"))
             controls_help();
+        else if (!strcmp(c->keys, "!sound"))
+            sound_menu();
         return 0;
     }
     send_keys(c->keys);
@@ -1173,11 +1359,11 @@ static int game_menu(void)
 {
     static const char *const labels[] = {
         "Resume", "Save and exit", "Controls and buttons", "Map zoom in", "Map zoom out",
-        "Switch tiles / text", "Line-drawn walls (text)", "Message log", "NetHack options",
+        "Switch tiles / text", "Line-drawn walls (text)", "Sound volumes", "Message log", "NetHack options",
         "NetHack help", "Quit game (no save)",
     };
     static const char *const ids[] = {
-        "", "save", "controls", "zoom", "zoomout", "tiles", "walls", "msglog", "options", "help", "quit",
+        "", "save", "controls", "zoom", "zoomout", "tiles", "walls", "sound", "msglog", "options", "help", "quit",
     };
     TuiItem items[16];
     TuiList L;
@@ -1291,7 +1477,7 @@ static int get_key(void)
         switch (ev.type) {
         case TEV_QUIT:
             show_cursor = FALSE;
-            hangup(SIGHUP);
+            on_quit();
             return '\033';
         case TEV_DIR:
             show_cursor = FALSE;
@@ -1302,6 +1488,10 @@ static int get_key(void)
         case TEV_KEY:
             show_cursor = FALSE;
             return ev.key;
+        case TEV_PAN:
+            pan_x += tui_dx[ev.dir];
+            pan_y += tui_dy[ev.dir];
+            continue;
         case TEV_BTN:
             break;
         default:
@@ -1327,6 +1517,13 @@ static int get_key(void)
             continue;
         }
         switch (ev.btn) {
+        case BI_R3:
+            overview = !overview;
+            pan_x = pan_y = 0;
+            continue;
+        case BI_L3:
+            pan_x = pan_y = 0;
+            continue;
         case BI_A: {
             char c;
             (void) context_action(&c);
@@ -1369,6 +1566,9 @@ static int get_key(void)
 static int trimui_nhgetch(void)
 {
     int k = get_key();
+    /* acting brings the view back to the hero (not in getpos: that moves a cursor) */
+    if (!trimui_in_getpos)
+        overview = FALSE, pan_x = pan_y = 0;
     return k == 0 ? '\033' : k;
 }
 
@@ -1550,6 +1750,15 @@ static char trimui_yn_function(const char *query, const char *resp, CHAR_P def)
     }
 done:
     tui_input_flush();
+    if (res != '\033' && res != '?' && res != '*' && res != '-' && !resp) {
+        if (!strncmp(query, "What do you want to eat", 23))
+            tui_sfx("eat");
+        else if (!strncmp(query, "What do you want to drink", 25))
+            tui_sfx("drink");
+    } else if (res == 'y' && resp && strstri(query, "; eat it?"))
+        tui_sfx("eat"); /* "There is a food ration here; eat it?" */
+    else if (res == 'y' && resp && strstri(query, "Drink from the"))
+        tui_sfx("drink"); /* a fountain or sink */
     snprintf(hbuf, sizeof hbuf, "%s %c", query, res == '\033' ? ' ' : res);
     hist_add(hbuf);
     return res;
@@ -1786,10 +1995,12 @@ static void trimui_outrip(winid w, int how, time_t when)
     genl_outrip(w, how, when);
 }
 
-static void on_sigterm(int sig)
+/* MustardOS closing the game (SIGTERM: SDL turns it into a quit event, which
+ * wakes whatever is waiting for a button): NetHack saves and exits */
+static void on_quit(void)
 {
-    (void) sig;
-    hangup(SIGHUP); /* NetHack saves the game */
+    if (!program_state.done_hup)
+        hangup(SIGHUP);
 }
 
 static void trimui_init_nhwindows(int *argcp, char **argv)
@@ -1804,6 +2015,7 @@ static void trimui_init_nhwindows(int *argcp, char **argv)
     }
     tui_input_init();
     load_tiles();
+    tui_audio_init();
     gfx_up = TRUE;
     {
         int x, y;
@@ -1811,7 +2023,7 @@ static void trimui_init_nhwindows(int *argcp, char **argv)
             for (y = 0; y < ROWNO; y++)
                 mapc[x][y].glyph = NO_GLYPH, mapc[x][y].ch = ' ';
     }
-    signal(SIGTERM, on_sigterm);
+    tui_quit_hook = on_quit;
     iflags.window_inited = TRUE;
     iflags.num_pad = FALSE;
     refresh_screen();
@@ -1827,6 +2039,7 @@ static void trimui_exit_nhwindows(const char *str)
             trimui_destroy_nhwindow(i);
     if (gfx_up) {
         tui_cfg_save();
+        tui_audio_quit();
         tui_gfx_quit();
         gfx_up = FALSE;
     }

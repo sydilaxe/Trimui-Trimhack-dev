@@ -13,7 +13,13 @@ CONTROLS
   L1 R1 L2 R2 F1 F2   Your commands (at first: fire, apply, travel, cast,
                       map zoom, message log).
   SELECT              Message log.
-  START / MENU        Game menu: save, tiles or text, zoom, options, help.
+  START / MENU        Game menu: save, tiles or text, zoom, sound, options, help.
+
+  Brick Pro:
+  Right stick         Look around the map (the view moves; acting brings it back).
+  R3 (click right)    Overview: the whole level on the screen. Again to close.
+  L3 (click left)     Back to your hero.
+  (On the Brick, "Map overview" is in the X popup's Game tab: put it on a button.)
 
   Prompts are lists you pick from. A direction prompt: d-pad, A = here,
   L1 = up (<), R1 = down (>). Text (names, wishes, engraving) uses an
@@ -22,6 +28,14 @@ CONTROLS
 
   Picking a spot on the map (travel, look): d-pad moves the cursor, A picks,
   B cancels, L1/R1 jump between monsters/objects, L2/R2 to stairs.
+
+SOUND
+  Effects for fighting, doors, kicks, stairs, levelling up, eating, drinking,
+  praying, dying and picking things up, and a cave ambience that changes
+  with the place: the Gnomish Mines, Minetown, Sokoban, the Oracle, Medusa's
+  island and the castle, Gehennom, the quest, the towers and the Planes.
+  Volumes: START > Sound volumes. The effects are WAV files in sounds/ (yours
+  can replace them) and sounds/sounds.txt says which message plays which.
 
 FILES (in this folder)
   save/          your saved games (START > Save and exit)

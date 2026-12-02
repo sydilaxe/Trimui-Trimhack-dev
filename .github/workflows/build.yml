@@ -53,7 +53,8 @@ jobs:
           m=build/Trimhack-mustardos.muxapp
           ls -l $m
           for f in trimhack launch.sh mux_launch.sh wake_screen.sh glyph/trimhack.svg nhdat nhtiles.bmp \
-                   sysconf nethackrc.default DejaVuSansMono.ttf README.txt NetHack-LICENSE.txt VERSION; do
+                   sysconf nethackrc.default DejaVuSansMono.ttf README.txt NetHack-LICENSE.txt VERSION \
+                   sounds/sounds.txt sounds/hit.wav sounds/stairs.wav sounds/pickup.wav sounds/pray.wav; do
             unzip -l $m | grep -q "Trimhack/$f$" || { echo "::error::$m has no $f"; exit 1; }
           done
           # the player's files must not be in the package (installing over would wipe them)
@@ -83,6 +84,21 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev
       - run: make -j"$(nproc)" desktop
+      - name: Every ambience and effect renders (SDL disk driver), with no NaN, silence or clipping
+        run: |
+          make audiotest
+          python3 - <<'PY'
+          import array, math
+          a = array.array('f'); a.frombytes(open('build/audiotest.raw', 'rb').read())
+          assert len(a) > 48000 * 2 * 60, "too short: %d" % len(a)
+          assert not any(math.isnan(v) for v in a), "NaN in the sound"
+          peak = max(abs(v) for v in a)
+          assert 0.2 < peak <= 1.0, "peak %f" % peak
+          sec = 48000 * 2
+          quiet = [i for i in range(1, 52) if max(abs(v) for v in a[i * sec:(i + 1) * sec]) < 0.005]
+          assert not quiet, "silent seconds in the ambience: %s" % quiet
+          print("ok: %.1f s, peak %.2f" % (len(a) / sec, peak))
+          PY
       - name: A new game, the popups, a save, then continuing it
         run: |
           make gamedir DEST=build/desktop
@@ -91,18 +107,34 @@ jobs:
           s=../shots
           # name (keyboard), pick for me, play, the intro; then the command popup, inventory, game menu
           echo "START A A A shot:$s/1-tiles X shot:$s/2-commands B Y shot:$s/3-inventory B START shot:$s/4-menu B" > ../play1.txt
-          HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen TRIMHACK_WINDOWED=1 TRIMHACK_SCRIPT=../play1.txt \
-            timeout 60 ./trimhack 2>&1 | tee ../play1.log
+          HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=../play1.raw \
+            TRIMHACK_WINDOWED=1 TRIMHACK_SCRIPT=../play1.txt timeout 60 ./trimhack 2>&1 | tee ../play1.log
           grep -q "^Trimhack $(make -s -C ../.. version) " ../play1.log
           grep -q "screen 1024x768" ../play1.log
+          grep -q "sound through disk" ../play1.log
+          grep -q "ambience 1$" ../play1.log   # the first level is a cave
           # the script ends as if MustardOS closed the game: it must have saved
           ls save/ | grep -qx "0Hero"
           # start again: the save is offered, continue it, switch to text
-          echo "shot:$s/5-continue A A START S S S S S A shot:$s/6-text" > ../play2.txt
-          HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen TRIMHACK_WINDOWED=1 TRIMHACK_SCRIPT=../play2.txt \
-            timeout 60 ./trimhack
+          echo "shot:$s/5-continue A A pan:W pan:W shot:$s/6-look R3 shot:$s/7-overview R3 START S S S S S A shot:$s/8-text" > ../play2.txt
+          HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy TRIMHACK_WINDOWED=1 \
+            TRIMHACK_SCRIPT=../play2.txt timeout 60 ./trimhack
           grep -q "^tiles=0" trimhack.cfg
-          for n in 1-tiles 2-commands 3-inventory 4-menu 5-continue 6-text; do test -s $s/$n.bmp; done
+          for n in 1-tiles 2-commands 3-inventory 4-menu 5-continue 6-look 7-overview 8-text; do test -s $s/$n.bmp; done
+      - name: The game saves when MustardOS closes it (SIGTERM while waiting for a button)
+        run: |
+          cd build/desktop
+          rm -rf save && mkdir save
+          echo "START A A A hold" > ../play3.txt
+          printf '#!/bin/sh\ntouch ../woke\n' > ../woke.sh
+          HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy TRIMHACK_WINDOWED=1 \
+            TRIMHACK_SCREEN_WAKE="$PWD/../woke.sh" TRIMHACK_SCRIPT=../play3.txt \
+            timeout -s TERM 8 ./trimhack > ../play3.log 2>&1 || true
+          cat ../play3.log
+          ls save/ | grep -qx "0Hero"
+          # the screen wake ran and the renderer was rebuilt while the game sat waiting
+          grep -q "screen wake run" ../play3.log
+          grep -q "renderer rebuilt after the screen wake" ../play3.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

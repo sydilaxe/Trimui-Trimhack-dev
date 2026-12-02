@@ -3,7 +3,7 @@
 [NetHack 3.6.7](https://github.com/NetHack/NetHack) for the **TrimUI Brick, Brick Hammer and Brick Pro**
 under **MustardOS (muOS)**, played with the buttons alone: no keyboard needed.
 
-**Latest release:** [v0.1.0](../../releases/tag/v0.1.0) · [all releases](../../releases)
+**Latest release:** [v0.2.0](../../releases/tag/v0.2.0) · [all releases](../../releases)
 
 Trimhack is a new NetHack window port (`trimui`, in [`src/`](src)) drawn with SDL2:
 
@@ -18,6 +18,9 @@ Trimhack is a new NetHack window port (`trimui`, in [`src/`](src)) drawn with SD
   wear, put on, zap, apply, drop, throw, ...).
 - **Context button.** A goes up or down stairs, picks up what is here, or else searches; the top-right
   corner says which.
+- **Sound.** Effects for fighting, doors, kicks, stairs, levelling up, eating, drinking, praying, dying
+  and picking things up, and a **cave ambience made live** that changes with the place (below).
+- **Brick Pro:** the right stick looks around the map, R3 shows the whole level, L3 comes back.
 - Saved games are listed at start ("Continue as ..."); the game saves itself if MustardOS closes it.
 
 ## Controls
@@ -33,6 +36,8 @@ Trimhack is a new NetHack window port (`trimui`, in [`src/`](src)) drawn with SD
 | L1 R1 L2 R2 F1 F2 | your commands (fire, apply, travel, cast, zoom, message log at first) | page up / down |
 | SELECT | message log | |
 | START / MENU | game menu | done (multi-pick) |
+| Right stick (Pro) | look around the map | |
+| R3 / L3 (Pro) | whole-level overview / back to the hero | |
 
 Picking a spot on the map (travel `_`, look `;`): the d-pad moves the cursor, A picks, B cancels,
 L1/R1 jump to monsters/objects, L2/R2 to stairs, X lists the rest.
@@ -42,6 +47,35 @@ the A/B layout setting), detected at run time on the Brick and the Brick Pro —
 [Trimui-Brick-Resources](https://github.com/sydilaxe/Trimui-Brick-Resources) `docs/input.md`.
 `TRIMHACK_JOYMAP=A=5,B=4,...` in `launch.sh` changes the numbers if a firmware moves them.
 
+## Sound
+
+Effects are WAV files in the game's `sounds/` folder, made at build time by
+[`tools/gensounds.py`](tools/gensounds.py) from maths alone (no samples, nothing to license); replace
+any with your own. [`sounds/sounds.txt`](package/sounds.txt) says which message plays which sound
+(regular expressions, first match wins). Stairs, level up, pickup and gold, and eating and drinking are
+played by the game itself.
+
+The ambience is synthesised while you play ([`src/tui_audio.c`](src/tui_audio.c)), so it never loops,
+and fades between places:
+
+| Where | Sounds like |
+| --- | --- |
+| The Dungeons | a cave: low rumble, water dripping, a dark echo |
+| Gnomish Mines | a deeper rumble, distant picks on stone |
+| Minetown | quieter, with far-off bells |
+| Sokoban | wind and soft chimes |
+| The Oracle | fountains and drips |
+| Medusa's island, the castle, Juiblex's swamp | lapping water |
+| Gehennom | fire, crackling, a deep drone |
+| The quest | wind |
+| Vlad's Tower, Fort Ludios, the Wizard's Tower | strong wind over a drone |
+| Planes of Earth / Air / Fire / Water, Astral | rumble / gale / fire / water / a high choir-like chord |
+
+Volumes are in the game menu (START → Sound volumes). Sound follows the Brick notes: 48 kHz float stereo
+through SDL (PipeWire on MustardOS), a 1024-frame buffer (`TRIMHACK_BUFFER`), the device reopened when
+one comes or goes; `TRIMHACK_SOUND=0` turns it off. `make audiotest` renders every ambience and effect
+through SDL's disk driver.
+
 ## Install
 
 1. Get `Trimhack-mustardos.muxapp` from the [latest release](../../releases/latest) (or a GitHub Actions
@@ -49,7 +83,12 @@ the A/B layout setting), detected at run time on the Brick and the Brick Pro —
 2. Copy it into `ARCHIVE/` at the root of the SD card.
 3. MustardOS: **Applications > Archive Manager**, install it. It lands in `MUOS/application/Trimhack/`.
 
-Updating keeps your saves, scores, `.nethackrc` and button choices (none of them are in the archive).
+Updating keeps your saves, scores, `.nethackrc`, button choices and volumes (none of them are in the
+archive).
+
+On the Brick Pro the screen can stay dark when an app opens under MustardOS: Trimhack runs
+`wake_screen.sh` 0.4 s after its window opens and rebuilds its renderer 2.5 s later, on a timer, so it
+works while the first menu waits for a button.
 
 ## Build
 

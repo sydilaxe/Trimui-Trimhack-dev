@@ -1,0 +1,30 @@
+# Trimhack: which sound plays for which message.
+#   <sound> <pattern>
+# <sound> is a WAV file in this folder without ".wav"; <pattern> is a POSIX
+# extended regular expression matched against each message NetHack shows.
+# The first line that matches wins. Lines starting with # are ignored.
+#
+# Played by the game itself, not from this list (the files can still be
+# replaced): stairs (changing level), levelup, pickup (items into the pack),
+# coins (gold into the pack), eat and drink (when you choose what to eat or drink).
+
+death        ^You die\.\.\.
+pray         ^You begin praying to
+kill         ^You (kill|destroy) 
+kick         ^(WHAMM|As you kick the door)
+kick         ^You kick 
+hit          ^You (hit|smite|bash|strike|bite|butt|sting|claw|whip|thrust|slash)
+# something hitting you: "The jackal bites!"
+hurt         (hits|bites|kicks|stings|butts|claws|touches|smites|whips|thrusts|slashes|punches|scratches|headbutts)!$
+# others fighting near you: "The kitten bites the newt."
+hit          ^(The|Your) .* (hits|bites|kicks|stings|butts|claws|touches|smites|whips|thrusts|slashes) 
+miss         ^You miss
+miss         ^You are almost hit
+hurt         ^You are hit
+miss         misses[.!]?$
+miss         ^(The|Your) .* misses 
+door_open    ^The door opens\.
+door_close   ^The door closes\.
+door_locked  ^This door is locked\.
+eat          ^(This|That) .* (is|was) (delicious|bland|okay|terrible|tasty)
+eat          ^You finish eating

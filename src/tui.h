@@ -33,6 +33,7 @@ extern Uint32 *tui_px;   /* the canvas, ARGB8888, tui_W per row */
 int tui_gfx_init(void);
 void tui_gfx_quit(void);
 void tui_present(void);     /* canvas to the screen */
+int tui_gfx_tick(void);     /* timed screen work; ms until the next, or -1 */
 void tui_gfx_event(const SDL_Event *e); /* render resets */
 void tui_fill(int x, int y, int w, int h, Uint32 c);
 void tui_blend(int x, int y, int w, int h, Uint32 c, int alpha);
@@ -51,17 +52,19 @@ int tui_text_w(int size, const char *s);
 void tui_panel(int x, int y, int w, int h);
 
 /* ------------------------------------------------------------------ input */
-typedef enum { TEV_NONE, TEV_DIR, TEV_BTN, TEV_KEY, TEV_QUIT } TevType;
+typedef enum { TEV_NONE, TEV_DIR, TEV_BTN, TEV_KEY, TEV_QUIT, TEV_PAN } TevType;
 enum { DIR_N, DIR_NE, DIR_E, DIR_SE, DIR_S, DIR_SW, DIR_W, DIR_NW };
 typedef struct {
     TevType type;
-    int dir;    /* TEV_DIR: DIR_N.. */
+    int dir;    /* TEV_DIR, TEV_PAN (right stick): DIR_N.. */
     int repeat; /* TEV_DIR: 1 if an auto-repeat */
     int btn;    /* TEV_BTN: BiButton (presses only) */
     int key;    /* TEV_KEY: a character typed on a keyboard */
 } Tev;
 
 void tui_input_init(void);
+/* called once when the game is told to close (SIGTERM, window closed) */
+extern void (*tui_quit_hook)(void);
 /* waits for the next event; timeout_ms < 0 waits forever; returns 0 on timeout */
 int tui_wait(Tev *ev, int timeout_ms);
 int tui_held(int btn);            /* is this button down now */
@@ -81,6 +84,7 @@ typedef struct {
     int tzoom;                 /* tiles: zoom step */
     int boxwalls;              /* line-drawing walls */
     int msglines;              /* message lines above the map */
+    int sfx, amb;              /* sound effects, ambience: 0..10 */
     char lastname[32];
 } TuiCfg;
 extern TuiCfg tui_cfg;
@@ -102,6 +106,18 @@ extern const int tui_ncats;
 const TuiCmd *tui_cmd_find(const char *id);
 /* internal commands: keys start with '!' */
 #define TUI_INTERNAL(c) ((c)->keys[0] == '!')
+
+/* ------------------------------------------------------------------ sound */
+enum { AMB_NONE, AMB_CAVE, AMB_MINES, AMB_TOWN, AMB_SOKOBAN, AMB_ORACLE, AMB_WATER, AMB_GEHENNOM,
+       AMB_QUEST, AMB_TOWER, AMB_EARTH, AMB_AIR, AMB_FIRE, AMB_ASTRAL, AMB_COUNT };
+int tui_audio_init(void);
+void tui_audio_quit(void);
+void tui_audio_event(const SDL_Event *e);
+void tui_audio_volumes(void);          /* after tui_cfg.sfx / amb change */
+void tui_sfx(const char *name);        /* plays sounds/<name>.wav */
+void tui_sound_message(const char *m); /* sounds/sounds.txt: the first pattern that matches */
+void tui_sound_turn(void);             /* a new turn: the cap on message sounds starts again */
+void tui_ambience(int preset);         /* AMB_*: fades to it */
 
 /* ------------------------------------------------------------------ zoom */
 typedef struct {
