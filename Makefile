@@ -106,7 +106,7 @@ update-test: build/trimhack_update
 	sh tools/update_test.sh
 
 # the update from inside the game: the slot screen's offer, and START > Check for updates
-update-game-test: desktop build/fendeep.bmp build/sounds/.made
+update-game-test: desktop build/fendeep.bmp
 	sh tools/update_game_test.sh
 
 # the objects depend on the version they were built as
@@ -162,7 +162,7 @@ audiotest: build/audiotest gamedir-desktop
 	cd build/desktop && SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=../audiotest.raw ../audiotest
 
 build/audiotest: tools/audiotest.c src/tui_audio.c src/tui_cfg.c src/tui.h
-	$(CC) -O2 -std=gnu11 -Wall $(SDL_DESK) -Isrc -Ithird_party/brick -o $@ tools/audiotest.c \
+	$(CC) -O2 -std=gnu11 -w $(SDL_DESK) -Isrc -Ithird_party/brick -Ithird_party/stb -o $@ tools/audiotest.c \
 		src/tui_audio.c src/tui_cfg.c $(shell sdl2-config --libs) -lm
 
 run: desktop gamedir-desktop
@@ -191,13 +191,6 @@ build/obj-desktop build/obj-device build/desktop build/device:
 	mkdir -p $@
 
 # ---------------------------------------------------------------- game folder
-# the sound effects, made by tools/gensounds.py
-SOUNDS   := hit miss kill hurt door_open door_close door_locked kick stairs levelup eat drink \
-	pray death pickup coins
-build/sounds/.made: tools/gensounds.py
-	python3 tools/gensounds.py build/sounds
-	touch $@
-
 # Fendeep, Trimhack's painted tileset (tools/tileset/fendeep.py; needs Pillow)
 build/dumpdata: tools/tileset/dumpdata.c $(NH)/.hostdata
 	$(CC) -O -std=gnu11 -w -I$(NH)/include -DNOTPARMDECL -DDLB -DTRIMUI_GRAPHICS -DNOTTYGRAPHICS \
@@ -211,11 +204,12 @@ build/fendeep.bmp: build/tiledata.txt $(wildcard tools/tileset/*.py)
 
 fendeep: build/fendeep.bmp
 
-# DEST gets the game's read-only files (data, config, font, tiles, sounds)
-gamefiles: build/sounds/.made build/fendeep.bmp
+# DEST gets the game's read-only files (data, config, font, tiles, sounds, ambience)
+gamefiles: build/fendeep.bmp
 	@test -n "$(DEST)" || (echo "usage: make gamefiles DEST=dir" && exit 1)
-	mkdir -p $(DEST)/sounds
-	cp $(addprefix build/sounds/,$(addsuffix .wav,$(SOUNDS))) package/sounds.txt $(DEST)/sounds/
+	mkdir -p $(DEST)/sounds $(DEST)/ambience
+	cp package/sounds/*.wav package/sounds/CREDITS.txt package/sounds.txt $(DEST)/sounds/
+	cp package/ambience/*.ogg $(DEST)/ambience/
 	cp build/fendeep.bmp $(DEST)/
 	cp $(NH)/dat/nhdat $(NH)/dat/nhtiles.bmp $(addprefix $(NH)/dat/,$(DATNODLB)) $(DEST)/
 	cp package/sysconf package/DejaVuSansMono.ttf package/DejaVu-LICENSE.txt package/cacert.pem $(DEST)/

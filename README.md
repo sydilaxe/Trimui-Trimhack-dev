@@ -62,27 +62,32 @@ it needs Pillow.
 
 ## Sound
 
-Effects are WAV files in the game's `sounds/` folder, made at build time by
-[`tools/gensounds.py`](tools/gensounds.py) from maths alone (no samples, nothing to license); replace
-any with your own. [`sounds/sounds.txt`](package/sounds.txt) says which message plays which sound
-(regular expressions, first match wins). Stairs, level up, pickup and gold, and eating and drinking are
-played by the game itself.
+All recordings, all **CC0** (public domain), from OpenGameArt: see
+[`package/sounds/CREDITS.txt`](package/sounds/CREDITS.txt). [`tools/sounds/make_sounds.py`](tools/sounds/make_sounds.py)
+downloads the packs (checked by SHA-256), picks the takes, trims and levels them, and writes
+`package/sounds/` and `package/ambience/` (committed, so the build doesn't need it).
 
-The ambience is synthesised while you play ([`src/tui_audio.c`](src/tui_audio.c)), so it never loops,
-and fades between places:
+Effects are WAV files in the game's `sounds/` folder, several takes each (`hit.wav`, `hit2.wav`, ...):
+one is picked at random, never the same twice running. Replace or add takes freely.
+[`sounds/sounds.txt`](package/sounds.txt) says which message plays which sound (regular expressions,
+first match wins). Stairs, level up, pickup and gold, and eating and drinking are played by the game
+itself.
 
-| Where | Sounds like |
+The ambience is recorded loops (`ambience/*.ogg`: cave air, dripping water, a river, fire, wind, a deep
+rumble, an eerie drone, a dread drone) layered per place and crossfaded as you move:
+
+| Where | Layers |
 | --- | --- |
-| The Dungeons | a cave: low rumble, water dripping, a dark echo |
-| Gnomish Mines | a deeper rumble, distant picks on stone |
-| Minetown | quieter, with far-off bells |
-| Sokoban | wind and soft chimes |
-| The Oracle | fountains and drips |
-| Medusa's island, the castle, Juiblex's swamp | lapping water |
-| Gehennom | fire, crackling, a deep drone |
+| The Dungeons | cave air, dripping water |
+| Gnomish Mines | cave air, a deep rumble |
+| Minetown | quieter cave air, drips, a breath of wind |
+| Sokoban | wind, faint cave air |
+| The Oracle | fountains and dripping water |
+| Medusa's island, the castle, Juiblex's swamp | running water |
+| Gehennom | fire, a dread drone, rumble |
 | The quest | wind |
-| Vlad's Tower, Fort Ludios, the Wizard's Tower | strong wind over a drone |
-| Planes of Earth / Air / Fire / Water, Astral | rumble / gale / fire / water / a high choir-like chord |
+| Vlad's Tower, Fort Ludios, the Wizard's Tower | strong wind over a low rumble |
+| Planes of Earth / Air / Fire / Water, Astral | rumble / gale / fire / water / an eerie drone |
 
 Volumes are in the game menu (START → Sound volumes). Sound follows the Brick notes: 48 kHz float stereo
 through SDL (PipeWire on MustardOS), a 1024-frame buffer (`TRIMHACK_BUFFER`), the device reopened when

@@ -1,0 +1,24 @@
+Trimhack's sounds are recordings released into the public domain (CC0),
+from OpenGameArt (https://opengameart.org/content/<page>). Thank you:
+
+  rpg-sound-pack                       artisticdude
+  50-rpg-sound-effects                 Kenney
+  37-hitspunches                       Independent.nu
+  20-sword-sound-effects-attacks-and-clashes StarNinjas
+  door-open-door-close-set             qubodup
+  door-lock-sounds                     OpenGameArt contributor
+  7-eating-crunches                    StarNinjas
+  liquid-bottle-drink-set              qubodup
+  grunts-male-death-and-pain           OpenGameArt contributor
+  cure-magic                           OpenGameArt contributor
+  chimey-ui-sounds                     mousebyte
+  loopable-dungeon-ambience            OpenGameArt contributor
+  dripping-water-loop                  OpenGameArt contributor
+  park-ambiences                       OpenGameArt contributor
+  fireplace-sound-loop                 OpenGameArt contributor
+  windy-ambient-noise                  OpenGameArt contributor
+  underwater-or-space-engine-rumble    OpenGameArt contributor
+  underwater-or-space-engine-rumble    OpenGameArt contributor
+  ambient-horror                       OpenGameArt contributor
+
+They were trimmed, levelled and looped by tools/sounds/make_sounds.py.

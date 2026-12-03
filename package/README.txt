@@ -35,8 +35,10 @@ SOUND
   praying, dying and picking things up, and a cave ambience that changes
   with the place: the Gnomish Mines, Minetown, Sokoban, the Oracle, Medusa's
   island and the castle, Gehennom, the quest, the towers and the Planes.
-  Volumes: START > Sound volumes. The effects are WAV files in sounds/ (yours
-  can replace them) and sounds/sounds.txt says which message plays which.
+  Volumes: START > Sound volumes (0 is off). All recordings, public domain
+  (CC0): sounds/CREDITS.txt. The effects are WAV files in sounds/, several
+  takes each (hit.wav, hit2.wav ...; yours can replace or add to them), and
+  sounds/sounds.txt says which message plays which.
 
 UPDATES
   With Wi-Fi on, Trimhack checks for a new version when it starts. If there is
