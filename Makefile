@@ -49,7 +49,7 @@ SYSCSRC  := sys/share/ioctl.c sys/unix/unixmain.c \
 PORTSRC  := $(wildcard src/*.c) third_party/brick/brick_input.c
 GAMESRC  := $(addprefix $(NH)/src/,$(HACKCSRC)) $(addprefix $(NH)/,$(SYSCSRC)) $(PORTSRC)
 
-INCS     := -I$(NH)/include -Isrc -Ithird_party/brick -Ithird_party/stb
+INCS     := -I$(NH)/include -Isrc -Ithird_party/brick -Ithird_party/stb -Ithird_party/mbedtls/include
 CWARN    := -w
 CFLAGS   ?= -O2
 GCFLAGS  := $(CFLAGS) -std=gnu11 $(CWARN) $(INCS) $(NHDEFS)
@@ -73,6 +73,41 @@ DATDLB   := help hh cmdhelp keyhelp history opthelp wizhelp dungeon tribute \
 DATNODLB := license symbols
 
 all: desktop
+
+# --- Mbed TLS (Apache-2.0) for the self-updater's HTTPS, from a pinned release, not committed;
+# each toolchain builds its own libmbedtls.a with tools/mbedtls.mk (as in the other sydilaxe apps)
+MBED_VER := 3.6.7
+MBED_SHA := a7e8bcbec0e6f761b4af24f25677626b35f762f68eef79c08677a363212d11f6
+MBED_DIR := third_party/mbedtls
+MBED_URL := https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-$(MBED_VER)/mbedtls-$(MBED_VER).tar.bz2
+MBED_SRC := $(MBED_DIR)/.v$(MBED_VER)
+$(MBED_SRC):
+	rm -rf $(MBED_DIR) && mkdir -p $(MBED_DIR)
+	curl -sSL -o $(MBED_DIR).tar.bz2 $(MBED_URL) || wget -qO $(MBED_DIR).tar.bz2 $(MBED_URL)
+	echo "$(MBED_SHA)  $(MBED_DIR).tar.bz2" | sha256sum -c --quiet || (rm -f $(MBED_DIR).tar.bz2; false)
+	tar -xjf $(MBED_DIR).tar.bz2 -C $(MBED_DIR) --strip-components=1
+	rm $(MBED_DIR).tar.bz2
+	touch $@
+
+build/zig/libmbedtls.a: $(MBED_SRC)
+	MAKEFLAGS= $(MAKE) -f tools/mbedtls.mk OUT=build/zig MBED_DIR=$(MBED_DIR) \
+		CC="$(ZIG) cc -target $(ZTARGET) -mcpu=$(CPU)" AR="$(ZIG) ar" MBED_CFLAGS=-O2
+
+build/host/libmbedtls.a: $(MBED_SRC)
+	MAKEFLAGS= $(MAKE) -f tools/mbedtls.mk OUT=build/host MBED_DIR=$(MBED_DIR) CC="$(CC)" AR=ar MBED_CFLAGS=-O2
+
+# the host updater: what the game does on "Update", from the command line (tools/update_tool.c)
+build/trimhack_update: tools/update_tool.c src/update.c src/net.c src/update.h src/net.h build/host/libmbedtls.a
+	$(CC) -O2 -std=gnu11 -Isrc -I$(MBED_DIR)/include -o $@ tools/update_tool.c src/update.c src/net.c \
+		build/host/libmbedtls.a -lpthread
+
+# installs a fake release over a test app folder, the way the game updates itself
+update-test: build/trimhack_update
+	sh tools/update_test.sh
+
+# the update from inside the game: the slot screen's offer, and START > Check for updates
+update-game-test: desktop build/fendeep.bmp
+	sh tools/update_game_test.sh
 
 # the objects depend on the version they were built as
 build/version.stamp: FORCE
@@ -116,18 +151,18 @@ $(GAMESRC): | $(NH)/.hostdata
 # ---------------------------------------------------------------- desktop build
 desktop: build/desktop/$(APP)
 
-build/obj-desktop/%.o: %.c $(NH)/.hostdata $(wildcard src/*.h) | build/obj-desktop
+build/obj-desktop/%.o: %.c $(NH)/.hostdata $(wildcard src/*.h) $(MBED_SRC) | build/obj-desktop
 	$(CC) $(GCFLAGS) $(SDL_DESK) -c -o $@ $<
 
-build/desktop/$(APP): $(DESK_OBJ) | build/desktop
-	$(CC) -o $@ $(DESK_OBJ) $(shell sdl2-config --libs) -lm
+build/desktop/$(APP): $(DESK_OBJ) build/host/libmbedtls.a | build/desktop
+	$(CC) -o $@ $(DESK_OBJ) build/host/libmbedtls.a $(shell sdl2-config --libs) -lm -lpthread
 
 # renders every ambience and effect through SDL's disk driver (no device needed)
 audiotest: build/audiotest gamedir-desktop
 	cd build/desktop && SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=../audiotest.raw ../audiotest
 
 build/audiotest: tools/audiotest.c src/tui_audio.c src/tui_cfg.c src/tui.h
-	$(CC) -O2 -std=gnu11 -Wall $(SDL_DESK) -Isrc -Ithird_party/brick -o $@ tools/audiotest.c \
+	$(CC) -O2 -std=gnu11 -w $(SDL_DESK) -Isrc -Ithird_party/brick -Ithird_party/stb -o $@ tools/audiotest.c \
 		src/tui_audio.c src/tui_cfg.c $(shell sdl2-config --libs) -lm
 
 run: desktop gamedir-desktop
@@ -139,8 +174,8 @@ gamedir-desktop: $(NH)/.hostdata
 # ---------------------------------------------------------------- device build (zig)
 device: build/device/$(APP)
 
-build/obj-device/%.o: %.c $(NH)/.hostdata $(wildcard src/*.h) | build/obj-device
-	$(DEV_CC) $(GCFLAGS) -I$(SDL_INC) -c -o $@ $<
+build/obj-device/%.o: %.c $(NH)/.hostdata $(wildcard src/*.h) $(MBED_SRC) | build/obj-device
+	$(DEV_CC) $(GCFLAGS) -DTRIMHACK_DEVICE -I$(SDL_INC) -c -o $@ $<
 
 # a stand-in libSDL2-2.0.so.0: the device's own SDL2 is loaded at run time
 build/sdl2/libSDL2-2.0.so.0: tools/mksdlstub.py $(PORTSRC)
@@ -148,20 +183,14 @@ build/sdl2/libSDL2-2.0.so.0: tools/mksdlstub.py $(PORTSRC)
 	python3 tools/mksdlstub.py build/sdl2/sdl2_stub.c $(PORTSRC)
 	$(ZIG) cc -target $(ZTARGET) -shared -Wl,-soname,libSDL2-2.0.so.0 -o $@ build/sdl2/sdl2_stub.c
 
-build/device/$(APP): $(DEV_OBJ) build/sdl2/libSDL2-2.0.so.0 | build/device
-	$(DEV_CC) -o $@ $(DEV_OBJ) build/sdl2/libSDL2-2.0.so.0 -lm -Wl,--allow-shlib-undefined -s
+build/device/$(APP): $(DEV_OBJ) build/zig/libmbedtls.a build/sdl2/libSDL2-2.0.so.0 | build/device
+	$(DEV_CC) -o $@ $(DEV_OBJ) build/zig/libmbedtls.a build/sdl2/libSDL2-2.0.so.0 -lm -lpthread \
+		-Wl,--allow-shlib-undefined -s
 
 build/obj-desktop build/obj-device build/desktop build/device:
 	mkdir -p $@
 
 # ---------------------------------------------------------------- game folder
-# the sound effects, made by tools/gensounds.py
-SOUNDS   := hit miss kill hurt door_open door_close door_locked kick stairs levelup eat drink \
-	pray death pickup coins
-build/sounds/.made: tools/gensounds.py
-	python3 tools/gensounds.py build/sounds
-	touch $@
-
 # Fendeep, Trimhack's painted tileset (tools/tileset/fendeep.py; needs Pillow)
 build/dumpdata: tools/tileset/dumpdata.c $(NH)/.hostdata
 	$(CC) -O -std=gnu11 -w -I$(NH)/include -DNOTPARMDECL -DDLB -DTRIMUI_GRAPHICS -DNOTTYGRAPHICS \
@@ -175,14 +204,15 @@ build/fendeep.bmp: build/tiledata.txt $(wildcard tools/tileset/*.py)
 
 fendeep: build/fendeep.bmp
 
-# DEST gets the game's read-only files (data, config, font, tiles, sounds)
-gamefiles: build/sounds/.made build/fendeep.bmp
+# DEST gets the game's read-only files (data, config, font, tiles, sounds, ambience)
+gamefiles: build/fendeep.bmp
 	@test -n "$(DEST)" || (echo "usage: make gamefiles DEST=dir" && exit 1)
-	mkdir -p $(DEST)/sounds
-	cp $(addprefix build/sounds/,$(addsuffix .wav,$(SOUNDS))) package/sounds.txt $(DEST)/sounds/
+	mkdir -p $(DEST)/sounds $(DEST)/ambience
+	cp package/sounds/*.wav package/sounds/CREDITS.txt package/sounds.txt $(DEST)/sounds/
+	cp package/ambience/*.ogg $(DEST)/ambience/
 	cp build/fendeep.bmp $(DEST)/
 	cp $(NH)/dat/nhdat $(NH)/dat/nhtiles.bmp $(addprefix $(NH)/dat/,$(DATNODLB)) $(DEST)/
-	cp package/sysconf package/DejaVuSansMono.ttf package/DejaVu-LICENSE.txt $(DEST)/
+	cp package/sysconf package/DejaVuSansMono.ttf package/DejaVu-LICENSE.txt package/cacert.pem $(DEST)/
 	cp package/nethackrc $(DEST)/nethackrc.default
 
 # a playable folder for the desktop build: the files above, plus what the
@@ -200,6 +230,7 @@ package: build/device/$(APP) $(NH)/.hostdata
 	cp build/device/$(APP) package/launch.sh package/mux_launch.sh package/wake_screen.sh \
 	   package/README.txt build/mux/$(NAME)/
 	cp $(NH)/dat/license build/mux/$(NAME)/NetHack-LICENSE.txt
+	cp $(MBED_DIR)/LICENSE build/mux/$(NAME)/LICENSE-mbedtls.txt # the binary carries Mbed TLS (the updater)
 	cp package/glyph/$(APP).svg build/mux/$(NAME)/glyph/
 	chmod +x build/mux/$(NAME)/launch.sh build/mux/$(NAME)/mux_launch.sh \
 	   build/mux/$(NAME)/wake_screen.sh build/mux/$(NAME)/$(APP)
@@ -224,4 +255,4 @@ clean:
 distclean:
 	rm -rf build
 
-.PHONY: version all desktop device run audiotest fendeep gamefiles gamedir gamedir-desktop package install clean distclean hostdata
+.PHONY: version all desktop device run audiotest fendeep update-test update-game-test gamefiles gamedir gamedir-desktop package install clean distclean hostdata

@@ -111,6 +111,7 @@ const TuiCmd tui_cmds[] = {
     {"zoomout", "Map zoom -", "!zoomout", 5},
     {"walls", "Toggle line walls", "!walls", 5},
     {"sound", "Sound volumes", "!sound", 5},
+    {"update", "Check for updates", "!update", 5},
     {"options", "NetHack options", "O", 5},
     {"save", "Save and exit", "S", 5},
     {"quit", "Quit (lose game)", "#quit", 5},

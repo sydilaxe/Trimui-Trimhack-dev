@@ -14,6 +14,8 @@
  * a direction prompt, yes/no buttons, an on-screen keyboard for text. */
 #include "tui_ui.h"
 #include "version.h"
+#include "update.h"
+#include "net.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -95,6 +97,7 @@ static const int tile_cells[] = {24, 32, 40, 48, 64};
 static void draw_scene_cursor(void);
 static void on_quit(void);
 static void slot_write_info(void);
+static void trimui_exit_nhwindows(const char *);
 extern int trimui_slot;
 
 static char *tui_strdup(const char *s)
@@ -1260,6 +1263,126 @@ static void controls_help(void)
     tui_textview("Trimhack controls", lines, n);
 }
 
+/* ------------------------------------------------------------------ self-update */
+/* As in the other sydilaxe apps: a check in the background at start (on the device; set
+ * TRIMHACK_UPDATE=0 to never check, =1 to check on the desktop too), an "Update" entry on the
+ * slot screen when a newer release is out, and START > Check for updates. Installing keeps the
+ * player's files (update.c); then the game is saved and Trimhack exits 75, and launch.sh starts
+ * the new version. */
+static boolean relaunch;
+
+static boolean update_enabled(void)
+{
+    const char *e = getenv("TRIMHACK_UPDATE");
+#ifdef TRIMHACK_DEVICE
+    return !e || strcmp(e, "0");
+#else
+    return e && strcmp(e, "0");
+#endif
+}
+
+static void update_init(void)
+{
+    if (!update_enabled())
+        return;
+    net_init("cacert.pem");
+    update_check_start();
+    fprintf(stderr, "trimhack: checking for a newer release (%s, %s)\n", UPD_REPO, update_asset());
+}
+
+/* a panel with a line or two, drawn over the game */
+static void update_panel(const char *l1, const char *l2, int pct)
+{
+    int s = UI_SIZE_MENU, w = 640, h = 150, x = (tui_W - w) / 2, y = (tui_H - h) / 2;
+    tui_draw_scene();
+    tui_panel(x, y, w, h);
+    tui_text_clip(x + 20, y + 16, UI_SIZE_TITLE, l1, COL_TITLE, w - 40);
+    if (l2)
+        tui_text_clip(x + 20, y + 62, s, l2, COL_TEXT, w - 40);
+    if (pct >= 0) {
+        tui_fill(x + 20, y + h - 34, w - 40, 14, COL_PANEL2);
+        tui_fill(x + 20, y + h - 34, (w - 40) * pct / 100, 14, COL_ACCENT);
+    }
+    tui_present();
+}
+
+/* installs the update: 1 when it is in place (the caller restarts) */
+static int update_install_ui(void)
+{
+    const UpdateStatus *u = update_status();
+    char l1[96], l2[200];
+    Tev ev;
+
+    update_install_start(".");
+    while (u->state == UP_INSTALLING) {
+        snprintf(l1, sizeof l1, "Updating to v%s...", u->latest);
+        update_panel(l1, "Downloading and unpacking. Your saves and settings stay.", u->progress);
+        tui_wait(&ev, 100);
+    }
+    if (u->state == UP_INSTALLED) {
+        snprintf(l1, sizeof l1, "Updated to v%s", u->latest);
+        update_panel(l1, "Trimhack restarts now.", 100);
+        SDL_Delay(1200);
+        return 1;
+    }
+    snprintf(l2, sizeof l2, "%s", u->err[0] ? u->err : "unknown error");
+    update_panel("The update didn't install", l2, -1);
+    tui_input_flush();
+    while (tui_wait(&ev, -1) && ev.type != TEV_BTN && ev.type != TEV_QUIT)
+        ;
+    return 0;
+}
+
+/* installed: save the game if one is going, then exit 75 for launch.sh */
+static void update_restart(void)
+{
+    relaunch = TRUE;
+    if (program_state.in_moveloop) {
+        kq_clear();
+        kq_push('S');  /* NetHack's save: "Really save?" */
+        kq_push('y');
+        return;        /* the save exits through trimui_exit_nhwindows */
+    }
+    trimui_exit_nhwindows((char *) 0);
+    nh_terminate(EXIT_SUCCESS);
+}
+
+/* START > Check for updates */
+static void update_menu(void)
+{
+    static const char *const yesno[] = {"Update now", "Not now"};
+    UpdateStatus *u = update_status();
+    char q[BUFSZ];
+    Tev ev;
+
+    if (!update_enabled() && !getenv("TRIMHACK_UPDATE"))
+        net_init("cacert.pem"); /* asked by hand on the desktop: allowed */
+    if (u->state != UP_AVAILABLE && u->state != UP_CHECKING)
+        update_check_start();
+    tui_input_flush();
+    while (u->state == UP_CHECKING || u->state == UP_IDLE) {
+        update_panel("Checking for updates...", "Asking GitHub for the latest release (B: stop)", -1);
+        if (tui_wait(&ev, 200) && ev.type == TEV_BTN && ev.btn == BI_B)
+            return;
+    }
+    if (u->state == UP_CHECK_FAILED) {
+        update_panel("Couldn't check for updates", u->err[0] ? u->err : "Is Wi-Fi on?", -1);
+        tui_input_flush();
+        while (tui_wait(&ev, -1) && ev.type != TEV_BTN && ev.type != TEV_QUIT)
+            ;
+        return;
+    }
+    if (u->state == UP_CURRENT) {
+        snprintf(q, sizeof q, "Trimhack is up to date (v%s)", TRIMHACK_VERSION);
+        tui_toast(q);
+        return;
+    }
+    snprintf(q, sizeof q, program_state.in_moveloop ? "Update to v%s? Your game is saved first and Trimhack restarts."
+                                                    : "Update to v%s? Trimhack restarts.", u->latest);
+    if (tui_choice(q, yesno, "yn", 2, 0) == 0 && update_install_ui())
+        update_restart();
+}
+
 static void sound_menu(void)
 {
     TuiItem items[2];
@@ -1339,6 +1462,10 @@ static int run_cmd(const TuiCmd *c)
             controls_help();
         else if (!strcmp(c->keys, "!sound"))
             sound_menu();
+        else if (!strcmp(c->keys, "!update")) {
+            update_menu();
+            return kq_h != kq_t; /* the save keys, after an update */
+        }
         return 0;
     }
     send_keys(c->keys);
@@ -1426,10 +1553,10 @@ static int game_menu(void)
     static const char *const labels[] = {
         "Resume", "Save and exit", "Controls and buttons", "Map zoom in", "Map zoom out",
         "Map style", "Line-drawn walls (text)", "Sound volumes", "Message log", "NetHack options",
-        "NetHack help", "Quit game (no save)",
+        "NetHack help", "Check for updates", "Quit game (no save)",
     };
     static const char *const ids[] = {
-        "", "save", "controls", "zoom", "zoomout", "tiles", "walls", "sound", "msglog", "options", "help", "quit",
+        "", "save", "controls", "zoom", "zoomout", "tiles", "walls", "sound", "msglog", "options", "help", "update", "quit",
     };
     TuiItem items[16];
     TuiList L;
@@ -1443,6 +1570,15 @@ static int game_menu(void)
     }
     items[5].right = tilesets[tiles_on() ? tui_cfg.tiles : 0].name;
     items[6].right = tui_cfg.boxwalls ? "on" : "off";
+    {
+        static char ver[48];
+        const UpdateStatus *u = update_status();
+        if (u->state == UP_AVAILABLE)
+            snprintf(ver, sizeof ver, "v%s is out", u->latest);
+        else
+            snprintf(ver, sizeof ver, "v%s", TRIMHACK_VERSION);
+        items[11].right = ver;
+    }
     memset(&L, 0, sizeof L);
     snprintf(title, sizeof title, "Trimhack %s - slot %d", TRIMHACK_VERSION, trimui_slot);
     L.title = title;
@@ -2082,6 +2218,7 @@ static void trimui_init_nhwindows(int *argcp, char **argv)
     tui_input_init();
     load_tiles();
     tui_audio_init();
+    update_init();
     gfx_up = TRUE;
     {
         int x, y;
@@ -2111,6 +2248,11 @@ static void trimui_exit_nhwindows(const char *str)
         gfx_up = FALSE;
     }
     iflags.window_inited = FALSE;
+    if (relaunch) { /* updated: launch.sh starts the new version */
+        fprintf(stderr, "trimhack: updated, restarting\n");
+        fflush(NULL);
+        exit(RELAUNCH_STATUS);
+    }
 }
 
 /* ------------------------------------------------------------------ save slots */
@@ -2199,12 +2341,19 @@ static void slot_delete(int n)
     (void) unlink(path);
 }
 
+static boolean slots_show_update;
+
 static int slots_custom(TuiList *L, const Tev *ev)
 {
     static const char *const yesno[] = {"Delete", "Keep"};
     char q[BUFSZ];
     int n;
 
+    /* the background check found a newer release while the screen was up: draw it again */
+    if (ev->type == TEV_NONE && !slots_show_update && update_status()->state == UP_AVAILABLE) {
+        L->result = -2;
+        return TL_EXIT;
+    }
     if (ev->type != TEV_BTN || ev->btn != BI_X || L->cursor >= NSLOTS)
         return TL_NO;
     n = L->cursor + 1;
@@ -2223,7 +2372,9 @@ static int slots_custom(TuiList *L, const Tev *ev)
 static void trimui_askname(void)
 {
     SlotInfo si[NSLOTS];
-    TuiItem items[NSLOTS + 1];
+    TuiItem items[NSLOTS + 2];
+    char updtext[64];
+    int upd_at = -1, exit_at;
     char texts[NSLOTS][BUFSZ], buf[BUFSZ];
     char labels[NSLOTS][16];
     TuiList L;
@@ -2240,12 +2391,23 @@ again:
         items[i].color = si[i].used ? COL_TEXT : COL_DIM;
         items[i].selectable = 1;
     }
-    items[NSLOTS].text = (char *) "Exit";
-    items[NSLOTS].selectable = 1;
+    exit_at = NSLOTS;
+    slots_show_update = update_status()->state == UP_AVAILABLE;
+    if (slots_show_update) {
+        upd_at = NSLOTS;
+        exit_at = NSLOTS + 1;
+        snprintf(updtext, sizeof updtext, "Update to v%s", update_status()->latest);
+        items[upd_at].text = updtext;
+        items[upd_at].color = COL_ACCENT;
+        items[upd_at].right = "new";
+        items[upd_at].selectable = 1;
+    }
+    items[exit_at].text = (char *) "Exit";
+    items[exit_at].selectable = 1;
     memset(&L, 0, sizeof L);
     L.title = "Trimhack - pick a save slot";
     L.items = items;
-    L.n = NSLOTS + 1;
+    L.n = exit_at + 1;
     L.cursor = cur;
     L.how = TUI_PICK_ONE;
     L.custom = slots_custom;
@@ -2256,7 +2418,16 @@ again:
         cur = L.cursor;
         goto again;
     }
-    if (r == NSLOTS || r < 0) {
+    if (r >= 0 && r == upd_at) {
+        static const char *const yesno[] = {"Update now", "Not now"};
+        char q[BUFSZ];
+        snprintf(q, sizeof q, "Update to v%s? Trimhack restarts.", update_status()->latest);
+        if (tui_choice(q, yesno, "yn", 2, 0) == 0 && update_install_ui())
+            update_restart();
+        cur = r;
+        goto again;
+    }
+    if (r == exit_at || r < 0) {
         if (r < 0 && !program_state.done_hup)
             goto again;
         trimui_exit_nhwindows((char *) 0);

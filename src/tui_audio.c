@@ -1,13 +1,16 @@
 /* Trimhack: sound. Two parts, mixed in SDL's audio callback:
  *
- *  - effects: WAV files from sounds/ (made by tools/gensounds.py; replace any
- *    of them), started by name. sounds/sounds.txt says which message plays
- *    which sound; the game also starts some itself (stairs, level up, ...);
- *  - ambience: made live, never the same twice, no files: a cave's rumble and
- *    drips, the Mines' distant picks, Minetown's bells, Sokoban's chimes, the
- *    Oracle's fountains, Medusa's and the castle's water, Gehennom's fire and
- *    drone, wind in the quest and the towers, and the Planes. tui_ambience()
- *    picks one; the change fades over a couple of seconds.
+ *  - effects: recorded takes in sounds/ (name.wav, name2.wav, ...: one is
+ *    picked at random, never the same twice running), started by name.
+ *    sounds/sounds.txt says which message plays which sound; the game also
+ *    starts some itself (stairs, level up, pickup, gold, eat, drink);
+ *  - ambience: recorded loops in ambience/ (Ogg Vorbis, decoded with
+ *    stb_vorbis), layered per place (a cave's air and drips, the Mines'
+ *    rumble, rivers and fountains, Gehennom's fire and dread, wind in the
+ *    quest and the towers, the Planes) and crossfaded when the place changes.
+ *
+ * All the recordings are CC0, from OpenGameArt (sounds/CREDITS.txt;
+ * tools/sounds/make_sounds.py picks, trims and levels them).
  *
  * Settings from the Brick notes (Trimui-Brick-Resources docs/audio.md):
  * 48 kHz float stereo, SDL converting if the device wants otherwise; 1024
@@ -21,10 +24,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#define STB_VORBIS_NO_PUSHDATA_API
+#include "stb_vorbis.c"
+
 #define MAXVOICES 10
+#define MAXTAKES 9
 #define MAXSNDS 48
 #define MAXRULES 64
-#define TAU 6.28318530718f
 
 static SDL_AudioDeviceID dev;
 static SDL_AudioSpec have;
@@ -32,9 +38,13 @@ static int audio_ok;
 
 /* ------------------------------------------------------------------ effects */
 typedef struct {
-    char name[32];
-    float *pcm; /* stereo, the device's rate; NULL: no such file */
+    float *pcm; /* stereo, the device's rate */
     int frames;
+} Take;
+typedef struct {
+    char name[32];
+    Take take[MAXTAKES]; /* name.wav, name2.wav, ... */
+    int ntakes, last;
 } Snd;
 static Snd snds[MAXSNDS];
 static int nsnds;
@@ -57,238 +67,93 @@ static Rule rules[MAXRULES];
 static int nrules;
 
 /* ------------------------------------------------------------------ ambience */
-enum { C_RUMBLE, C_WIND, C_WATER, C_DRONE, C_FIRE, C_PAD, C_DRIPS, C_CLINKS, C_BELLS, C_CRACKS, NC };
-/* continuous parts: loudness 0..1; events (drips..cracks): how many a second */
-static const float presets[AMB_COUNT][NC] = {
-    /*               rumble wind water drone fire  pad  drips clinks bells cracks */
+/* the loops, and how much of each every place has */
+enum { L_CAVE, L_DRIPS, L_WATER, L_FIRE, L_WIND, L_RUMBLE, L_ETHER, L_DREAD, NLOOPS };
+static const char *const loop_names[NLOOPS] = {"cave", "drips", "water", "fire", "wind", "rumble", "ether", "dread"};
+static const float presets[AMB_COUNT][NLOOPS] = {
+    /*               cave  drips water fire  wind  rumble ether dread */
     [AMB_NONE] =     {0},
-    [AMB_CAVE] =     {0.55, 0.00, 0.00, 0.00, 0.00, 0.00, 0.45, 0.00, 0.00, 0.0},
-    [AMB_MINES] =    {0.70, 0.00, 0.00, 0.05, 0.00, 0.00, 0.20, 0.22, 0.00, 0.0},
-    [AMB_TOWN] =     {0.35, 0.05, 0.00, 0.00, 0.00, 0.00, 0.10, 0.06, 0.10, 0.0},
-    [AMB_SOKOBAN] =  {0.15, 0.20, 0.00, 0.00, 0.00, 0.08, 0.00, 0.00, 0.22, 0.0},
-    [AMB_ORACLE] =   {0.25, 0.00, 0.45, 0.00, 0.00, 0.05, 0.40, 0.00, 0.03, 0.0},
-    [AMB_WATER] =    {0.30, 0.05, 0.80, 0.00, 0.00, 0.00, 0.15, 0.00, 0.00, 0.0},
-    [AMB_GEHENNOM] = {0.60, 0.00, 0.00, 0.45, 0.50, 0.00, 0.00, 0.00, 0.00, 7.0},
-    [AMB_QUEST] =    {0.20, 0.50, 0.00, 0.05, 0.00, 0.00, 0.05, 0.00, 0.00, 0.0},
-    [AMB_TOWER] =    {0.10, 0.75, 0.00, 0.25, 0.00, 0.00, 0.00, 0.00, 0.00, 0.0},
-    [AMB_EARTH] =    {1.00, 0.00, 0.00, 0.20, 0.00, 0.00, 0.10, 0.10, 0.00, 0.0},
-    [AMB_AIR] =      {0.00, 1.00, 0.00, 0.00, 0.00, 0.10, 0.00, 0.00, 0.05, 0.0},
-    [AMB_FIRE] =     {0.30, 0.00, 0.00, 0.20, 0.90, 0.00, 0.00, 0.00, 0.00, 14.0},
-    [AMB_ASTRAL] =   {0.00, 0.15, 0.00, 0.10, 0.00, 0.55, 0.00, 0.00, 0.15, 0.0},
+    [AMB_CAVE] =     {1.00, 0.45, 0.00, 0.00, 0.00, 0.00, 0.00, 0.00},
+    [AMB_MINES] =    {0.75, 0.20, 0.00, 0.00, 0.00, 0.70, 0.00, 0.00},
+    [AMB_TOWN] =     {0.55, 0.25, 0.00, 0.00, 0.10, 0.00, 0.00, 0.00},
+    [AMB_SOKOBAN] =  {0.30, 0.00, 0.00, 0.00, 0.35, 0.00, 0.00, 0.00},
+    [AMB_ORACLE] =   {0.35, 0.70, 0.35, 0.00, 0.00, 0.00, 0.00, 0.00},
+    [AMB_WATER] =    {0.30, 0.20, 0.90, 0.00, 0.00, 0.00, 0.00, 0.00},
+    [AMB_GEHENNOM] = {0.00, 0.00, 0.00, 0.60, 0.00, 0.45, 0.00, 0.75},
+    [AMB_QUEST] =    {0.25, 0.00, 0.00, 0.00, 0.70, 0.00, 0.00, 0.00},
+    [AMB_TOWER] =    {0.00, 0.00, 0.00, 0.00, 1.00, 0.30, 0.00, 0.20},
+    [AMB_EARTH] =    {0.45, 0.00, 0.00, 0.00, 0.00, 1.00, 0.00, 0.00},
+    [AMB_AIR] =      {0.00, 0.00, 0.00, 0.00, 1.00, 0.00, 0.20, 0.00},
+    [AMB_FIRE] =     {0.00, 0.00, 0.00, 1.00, 0.00, 0.40, 0.00, 0.30},
+    [AMB_ASTRAL] =   {0.00, 0.00, 0.00, 0.00, 0.20, 0.00, 0.80, 0.00},
 };
 static volatile int amb_preset = AMB_NONE;
 
 typedef struct {
-    int type; /* 0 free, 1 drip, 2 clink, 3 bell, 4 crack */
-    float t, dur, f, ph[4], amp, pan, env;
-} Ev;
-#define MAXEV 20
-static struct {
-    float g[NC];
-    unsigned rng;
-    float br, rl1, rl2, rph;           /* rumble */
-    float wl, wb, wph1, wph2, wph3;    /* wind (state-variable filter) */
-    float al1, al2, aph1, aph2;        /* water */
-    float dph[3], dph_am;              /* drone */
-    float fl1, fph;                    /* fire's roar */
-    float pph[8], pph_am;              /* pad */
-    Ev ev[MAXEV];
-    float *echo;
-    int echo_n, echo_at;
-    float elp;
-} A;
+    short *volatile pcm; /* mono; set only once it is fully decoded */
+    int n, rate, tried;
+    double pos;
+    float g;             /* the audio thread's, slewing to the preset's */
+} Loop;
+static Loop loops[NLOOPS];
 
-static float frand(void) /* -1..1 */
+/* decodes a loop (on the game's thread, when a place first needs it) */
+static void load_loop(int i)
 {
-    A.rng ^= A.rng << 13;
-    A.rng ^= A.rng >> 17;
-    A.rng ^= A.rng << 5;
-    return (float) (A.rng & 0xFFFFFF) / 8388608.0f - 1.0f;
-}
+    char path[64];
+    int ch = 0, rate = 0, n;
+    short *pcm = NULL;
 
-static float urand(void) /* 0..1 */
-{
-    return (frand() + 1.0f) * 0.5f;
-}
-
-static void ev_start(int type)
-{
-    static const float penta[] = {330.0f, 370.0f, 415.3f, 494.0f, 554.4f, 660.0f};
-    int i;
-    Ev *e = NULL;
-    for (i = 0; i < MAXEV; i++)
-        if (!A.ev[i].type) {
-            e = &A.ev[i];
-            break;
-        }
-    if (!e)
+    if (loops[i].pcm || loops[i].tried)
         return;
-    memset(e, 0, sizeof *e);
-    e->type = type;
-    e->pan = urand();
-    switch (type) {
-    case 1: e->f = 1300 + 1500 * urand(); e->dur = 0.25f; e->amp = 0.20f + 0.15f * urand(); break;
-    case 2: e->f = 850 + 600 * urand(); e->dur = 0.6f; e->amp = 0.10f + 0.06f * urand(); break;
-    case 3: e->f = penta[(int) (urand() * 5.99f)] * (urand() < 0.3f ? 0.5f : 1.0f); e->dur = 3.0f;
-            e->amp = 0.08f + 0.04f * urand(); break;
-    case 4: e->dur = 0.03f; e->amp = 0.25f + 0.35f * urand(); break;
+    loops[i].tried = 1;
+    snprintf(path, sizeof path, "ambience/%s.ogg", loop_names[i]);
+    n = stb_vorbis_decode_filename(path, &ch, &rate, &pcm);
+    if (n <= 0 || !pcm) {
+        fprintf(stderr, "trimhack: %s: can't read it\n", path);
+        return;
     }
-}
-
-/* one event's sample; *send: what goes to the echo */
-static float ev_sample(Ev *e, float dt)
-{
-    float v = 0, env;
-    int k;
-    switch (e->type) {
-    case 1: { /* a drip: a quick upward plink */
-        float f = e->f * (1.0f + 0.5f * (e->t < 0.03f ? e->t / 0.03f : 1.0f));
-        env = expf(-e->t / 0.05f);
-        e->ph[0] += TAU * f * dt;
-        v = sinf(e->ph[0]) * env;
-        break;
+    if (ch > 1) { /* to mono */
+        int k;
+        for (k = 0; k < n; k++)
+            pcm[k] = (short) ((pcm[k * ch] + pcm[k * ch + 1]) / 2);
     }
-    case 2: { /* a clink: metal, inharmonic */
-        static const float r[3] = {1.0f, 2.76f, 5.4f}, g[3] = {1.0f, 0.45f, 0.2f};
-        env = expf(-e->t / 0.12f);
-        for (k = 0; k < 3; k++) {
-            e->ph[k] += TAU * e->f * r[k] * dt;
-            v += sinf(e->ph[k]) * g[k] * expf(-e->t * r[k] * 3.0f);
-        }
-        v *= env;
-        break;
-    }
-    case 3: { /* a bell */
-        static const float r[4] = {1.0f, 2.0f, 3.01f, 4.2f}, g[4] = {1.0f, 0.5f, 0.3f, 0.15f};
-        for (k = 0; k < 4; k++) {
-            e->ph[k] += TAU * e->f * r[k] * dt;
-            v += sinf(e->ph[k]) * g[k] * expf(-e->t * (0.6f + r[k] * 0.5f));
-        }
-        v *= e->t < 0.005f ? e->t / 0.005f : 1.0f;
-        break;
-    }
-    case 4: /* a crackle */
-        v = frand() * expf(-e->t / 0.004f);
-        break;
-    }
-    for (k = 0; k < 4; k++)
-        if (e->ph[k] > TAU)
-            e->ph[k] -= TAU;
-    e->t += dt;
-    if (e->t >= e->dur)
-        e->type = 0;
-    return v * e->amp;
+    loops[i].n = n;
+    loops[i].rate = rate;
+    loops[i].pos = (double) (rand() % n); /* not always from the start */
+    __sync_synchronize();
+    loops[i].pcm = pcm;
 }
 
 static void ambience(float *out, int frames, int rate)
 {
     const float *tg = presets[amb_preset >= 0 && amb_preset < AMB_COUNT ? amb_preset : 0];
-    float dt = 1.0f / rate, slew = 1.0f / (2.5f * rate), vol = amb_gain;
-    float arum = 1 - expf(-TAU * 90.0f / rate), awat = 1 - expf(-TAU * 650.0f / rate);
-    float afire = 1 - expf(-TAU * 220.0f / rate);
-    int i, k, any = 0;
+    float vol = amb_gain, slew = 1.0f / (2.5f * rate);
+    int i, k;
 
-    for (k = 0; k < NC; k++)
-        any |= A.g[k] > 1e-4f || tg[k] > 0;
-    if (!any || vol <= 0)
+    if (vol <= 0)
         return;
-    for (i = 0; i < frames; i++) {
-        float m = 0, l = 0, r = 0, send = 0, w = frand();
-        for (k = 0; k < NC; k++)
-            A.g[k] += (tg[k] - A.g[k]) * slew;
-        if (A.g[C_RUMBLE] > 1e-4f) { /* low rumble, slowly breathing */
-            A.br = A.br * 0.996f + w * 0.05f;
-            A.rl1 += arum * (A.br - A.rl1);
-            A.rl2 += arum * (A.rl1 - A.rl2);
-            A.rph += TAU * 0.07f * dt;
-            m += A.rl2 * 5.0f * (0.75f + 0.25f * sinf(A.rph)) * A.g[C_RUMBLE];
+    for (k = 0; k < NLOOPS; k++) {
+        Loop *lp = &loops[k];
+        short *pcm = lp->pcm;
+        float target = tg[k];
+        double step;
+        if (!pcm || (lp->g < 1e-4f && target <= 0)) {
+            lp->g = pcm ? lp->g : 0;
+            continue;
         }
-        if (A.g[C_WIND] > 1e-4f) { /* wind: a band of noise wandering in pitch */
-            float fc, f, amp;
-            A.wph1 += TAU * 0.09f * dt;
-            A.wph2 += TAU * 0.23f * dt;
-            A.wph3 += TAU * 0.05f * dt;
-            fc = 520 + 330 * sinf(A.wph1) + 140 * sinf(A.wph2);
-            f = 2 * sinf(3.14159f * fc / rate);
-            A.wl += f * A.wb;
-            A.wb += f * (w - A.wl - 0.35f * A.wb);
-            amp = 0.35f + 0.65f * sinf(A.wph3) * sinf(A.wph3);
-            m += A.wb * 0.5f * amp * A.g[C_WIND];
+        step = (double) lp->rate / rate;
+        for (i = 0; i < frames; i++) {
+            int a = (int) lp->pos, b = a + 1 < lp->n ? a + 1 : 0;
+            float f = (float) (lp->pos - a);
+            float v = (pcm[a] * (1 - f) + pcm[b] * f) * (1.0f / 32768.0f) * lp->g * vol;
+            out[2 * i] += v;
+            out[2 * i + 1] += v;
+            lp->g += (target - lp->g) * slew;
+            lp->pos += step;
+            if (lp->pos >= lp->n)
+                lp->pos -= lp->n;
         }
-        if (A.g[C_WATER] > 1e-4f) { /* water lapping */
-            float lap;
-            A.al1 += awat * (w - A.al1);
-            A.al2 += awat * (A.al1 - A.al2);
-            A.aph1 += TAU * 0.19f * dt;
-            A.aph2 += TAU * 0.31f * dt;
-            lap = sinf(A.aph1) + 0.6f * sinf(A.aph2);
-            lap = lap > 0 ? lap * lap * 0.45f : 0;
-            m += A.al2 * 2.2f * (0.25f + lap) * A.g[C_WATER];
-        }
-        if (A.g[C_DRONE] > 1e-4f) { /* a deep drone, a fifth and an octave */
-            A.dph[0] += TAU * 55.0f * dt;
-            A.dph[1] += TAU * 82.65f * dt;
-            A.dph[2] += TAU * 110.4f * dt;
-            A.dph_am += TAU * 0.11f * dt;
-            m += (0.5f * sinf(A.dph[0]) + 0.3f * sinf(A.dph[1]) + 0.15f * sinf(A.dph[2]))
-                 * (0.7f + 0.3f * sinf(A.dph_am)) * 0.35f * A.g[C_DRONE];
-        }
-        if (A.g[C_FIRE] > 1e-4f) { /* the roar of fire */
-            A.fl1 += afire * (w - A.fl1);
-            A.fph += TAU * 0.4f * dt;
-            m += A.fl1 * 2.5f * (0.6f + 0.4f * sinf(A.fph)) * A.g[C_FIRE];
-        }
-        if (A.g[C_PAD] > 1e-4f) { /* a high, slow chord */
-            static const float pf[8] = {220.0f, 220.9f, 329.6f, 330.4f, 493.9f, 494.6f, 659.3f, 660.5f};
-            float p = 0;
-            for (k = 0; k < 8; k++) {
-                A.pph[k] += TAU * pf[k] * dt;
-                if (A.pph[k] > TAU)
-                    A.pph[k] -= TAU;
-                p += sinf(A.pph[k]);
-            }
-            A.pph_am += TAU * 0.06f * dt;
-            m += p * 0.05f * (0.6f + 0.4f * sinf(A.pph_am)) * A.g[C_PAD];
-        }
-        /* events: started at random, at the preset's rate */
-        if (urand() * rate < A.g[C_DRIPS])
-            ev_start(1);
-        if (urand() * rate < A.g[C_CLINKS])
-            ev_start(2);
-        if (urand() * rate < A.g[C_BELLS])
-            ev_start(3);
-        if (urand() * rate < A.g[C_CRACKS])
-            ev_start(4);
-        for (k = 0; k < MAXEV; k++)
-            if (A.ev[k].type) {
-                float v = ev_sample(&A.ev[k], dt);
-                l += v * (1 - A.ev[k].pan);
-                r += v * A.ev[k].pan;
-                send += v;
-            }
-        /* a cave's echo: dark and a little long */
-        if (A.echo) {
-            float d = A.echo[A.echo_at];
-            A.elp += 0.25f * (d - A.elp);
-            A.echo[A.echo_at] = send + A.elp * 0.45f;
-            if (++A.echo_at >= A.echo_n)
-                A.echo_at = 0;
-            m += A.elp * 0.5f;
-        }
-        for (k = 0; k < 3; k++) /* keep the phases small */
-            if (A.dph[k] > TAU)
-                A.dph[k] -= TAU;
-        if (A.rph > TAU) A.rph -= TAU;
-        if (A.wph1 > TAU) A.wph1 -= TAU;
-        if (A.wph2 > TAU) A.wph2 -= TAU;
-        if (A.wph3 > TAU) A.wph3 -= TAU;
-        if (A.aph1 > TAU) A.aph1 -= TAU;
-        if (A.aph2 > TAU) A.aph2 -= TAU;
-        if (A.dph_am > TAU) A.dph_am -= TAU;
-        if (A.fph > TAU) A.fph -= TAU;
-        if (A.pph_am > TAU) A.pph_am -= TAU;
-        out[2 * i] += (m + l) * vol;
-        out[2 * i + 1] += (m + r) * vol;
     }
 }
 
@@ -355,10 +220,6 @@ static void open_device(void)
         fprintf(stderr, "trimhack: no sound: %s\n", SDL_GetError());
         return;
     }
-    if (!A.echo) {
-        A.echo_n = have.freq * 31 / 100;
-        A.echo = (float *) calloc(A.echo_n, sizeof(float));
-    }
     fprintf(stderr, "trimhack: sound through %s, %d Hz, %d frames\n",
             SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "?", have.freq, have.samples);
     SDL_PauseAudioDevice(dev, 0);
@@ -401,7 +262,6 @@ static void load_rules(void)
 
 int tui_audio_init(void)
 {
-    A.rng = 0x9E3779B9u;
     if (env_int("TRIMHACK_SOUND", 1) == 0)
         return 0;
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) < 0) {
@@ -439,17 +299,44 @@ void tui_audio_volumes(void)
 {
     float s = tui_cfg.sfx / 10.0f, a = tui_cfg.amb / 10.0f;
     sfx_gain = s * s;
-    amb_gain = a * a * 0.4f; /* under the effects */
+    amb_gain = a * a * 1.2f; /* the loops are levelled well under the effects */
 }
 
 /* ------------------------------------------------------------------ effects */
-static Snd *get_snd(const char *name)
+static int load_take(const char *path, Take *t)
 {
-    char path[96];
     Uint8 *buf;
     Uint32 len;
     SDL_AudioSpec spec;
     SDL_AudioCVT cvt;
+
+    if (!SDL_LoadWAV(path, &spec, &buf, &len))
+        return 0;
+    if (SDL_BuildAudioCVT(&cvt, spec.format, spec.channels, spec.freq, AUDIO_F32SYS, 2, have.freq) < 0) {
+        SDL_FreeWAV(buf);
+        return 0;
+    }
+    cvt.len = (int) len;
+    cvt.buf = (Uint8 *) malloc((size_t) len * cvt.len_mult);
+    if (!cvt.buf) {
+        SDL_FreeWAV(buf);
+        return 0;
+    }
+    memcpy(cvt.buf, buf, len);
+    SDL_FreeWAV(buf);
+    if (cvt.needed && SDL_ConvertAudio(&cvt) < 0) {
+        free(cvt.buf);
+        return 0;
+    }
+    t->pcm = (float *) cvt.buf;
+    t->frames = (cvt.needed ? cvt.len_cvt : cvt.len) / (int) (2 * sizeof(float));
+    return 1;
+}
+
+/* a sound and its takes, loaded the first time it is played */
+static Snd *get_snd(const char *name)
+{
+    char path[96];
     Snd *s;
     int i;
 
@@ -460,54 +347,53 @@ static Snd *get_snd(const char *name)
         return NULL;
     s = &snds[nsnds++];
     snprintf(s->name, sizeof s->name, "%s", name);
-    snprintf(path, sizeof path, "sounds/%s.wav", name);
-    if (!SDL_LoadWAV(path, &spec, &buf, &len)) {
-        fprintf(stderr, "trimhack: %s: %s\n", path, SDL_GetError());
-        return s;
+    s->last = -1;
+    for (i = 0; i < MAXTAKES; i++) {
+        if (i == 0)
+            snprintf(path, sizeof path, "sounds/%s.wav", name);
+        else
+            snprintf(path, sizeof path, "sounds/%s%d.wav", name, i + 1);
+        if (!load_take(path, &s->take[s->ntakes])) {
+            if (i == 0)
+                fprintf(stderr, "trimhack: %s: %s\n", path, SDL_GetError());
+            if (i > 0)
+                break;
+            continue;
+        }
+        s->ntakes++;
     }
-    if (SDL_BuildAudioCVT(&cvt, spec.format, spec.channels, spec.freq, AUDIO_F32SYS, 2, have.freq) < 0) {
-        SDL_FreeWAV(buf);
-        return s;
-    }
-    cvt.len = (int) len;
-    cvt.buf = (Uint8 *) malloc((size_t) len * cvt.len_mult);
-    if (!cvt.buf) {
-        SDL_FreeWAV(buf);
-        return s;
-    }
-    memcpy(cvt.buf, buf, len);
-    SDL_FreeWAV(buf);
-    if (cvt.needed && SDL_ConvertAudio(&cvt) < 0) {
-        free(cvt.buf);
-        return s;
-    }
-    s->pcm = (float *) cvt.buf;
-    s->frames = (cvt.needed ? cvt.len_cvt : cvt.len) / (int) (2 * sizeof(float));
     return s;
 }
 
 void tui_sfx(const char *name)
 {
     Snd *s;
-    int i, best = -1;
+    Take *t;
+    int i, best = -1, k;
 
     if (!dev || sfx_gain <= 0)
         return;
     s = get_snd(name);
-    if (!s || !s->pcm)
+    if (!s || !s->ntakes)
         return;
+    k = rand() % s->ntakes; /* a take, not the last one again */
+    if (s->ntakes > 1 && k == s->last)
+        k = (k + 1) % s->ntakes;
+    s->last = k;
+    t = &s->take[k];
     SDL_LockAudioDevice(dev);
     for (i = 0; i < MAXVOICES; i++) {
-        if (voices[i].pcm == s->pcm && voices[i].pos < have.freq / 20) {
-            best = -2; /* the same sound just started: don't stack it */
+        if (voices[i].pcm && voices[i].pos < have.freq / 20 && voices[i].frames == t->frames
+            && voices[i].pcm == t->pcm) {
+            best = -2; /* the same take just started: don't stack it */
             break;
         }
         if (!voices[i].pcm && best == -1)
             best = i;
     }
     if (best >= 0) {
-        voices[best].pcm = s->pcm;
-        voices[best].frames = s->frames;
+        voices[best].pcm = t->pcm;
+        voices[best].frames = t->frames;
         voices[best].pos = 0;
         voices[best].gain = 1.0f;
         sounds_this_turn++;
@@ -534,7 +420,11 @@ void tui_sound_turn(void)
 
 void tui_ambience(int preset)
 {
+    int k;
     if (preset >= 0 && preset < AMB_COUNT && preset != amb_preset) {
+        for (k = 0; k < NLOOPS; k++)
+            if (presets[preset][k] > 0)
+                load_loop(k);
         amb_preset = preset;
         fprintf(stderr, "trimhack: ambience %d\n", preset);
     }

@@ -5,7 +5,8 @@ with the buttons alone.
 
 Copy `Trimhack-mustardos.muxapp` into the `ARCHIVE` folder of the first SD card, install it from
 **Applications → Archive Manager**, then open **Applications → Trimhack**. Installing over an older
-version keeps your saved games, scores, `.nethackrc` and button choices (`trimhack.cfg`).
+version keeps your saved games, scores, `.nethackrc` and button choices (`trimhack.cfg`). From this
+version on, Trimhack can also update itself over Wi-Fi.
 
 **Playing**
 - Tiles (NetHack's own set at 2×) or text with line-drawn walls; START → game menu to switch, zoom, save.
@@ -17,14 +18,19 @@ version keeps your saved games, scores, `.nethackrc` and button choices (`trimha
 - Trimhack's own painted tileset, a third map style next to NetHack's tiles and text (START → Map style;
   remembered). Terrain, traps, effects and every object painted; monsters come in a later release.
 
+**Updates over Wi-Fi**
+- Installed copies update themselves from here: the slot screen offers a newer release, or START →
+  Check for updates. Saves, scores, options and settings are kept.
+
 **Save slots**
 - Five slots on the start screen, each showing its hero; A plays a slot, X deletes its game.
 
 **Sound**
-- Effects for fighting, doors, kicks, stairs, levelling up, eating, drinking, praying, dying and picking
-  things up; a cave ambience made live that changes in the Mines, Minetown, Sokoban, the Oracle, Medusa
-  and the castle, Gehennom, the quest, the towers and the Planes. START → Sound volumes.
-- The effects are WAV files in `sounds/`: replace any with your own; `sounds/sounds.txt` maps messages to them.
+- Real recordings, all public domain (CC0, from OpenGameArt): fighting, being hit, doors, kicks, stairs,
+  levelling up, eating, drinking, praying, dying, picking things up and gold, several takes each.
+- Recorded ambience layered per place: cave air and drips, the Mines' rumble, rivers and fountains,
+  Gehennom's fire and dread, wind in the quest and the towers, and the Planes. START → Sound volumes
+  (0 turns either off).
 
 **Brick Pro**
 - The right stick looks around the map, R3 shows the whole level, L3 comes back to the hero.
