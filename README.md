@@ -87,11 +87,12 @@ first match wins). Stairs, level up, pickup and gold, and eating and drinking ar
 itself.
 
 NetHack 5.0 has its own sound interface: as things happen it names them (`se_door_open`, `se_splash`,
-`se_canine_bark`, ... 186 in all, in its `include/seffects.h`). Trimhack registers itself as 5.0's sound
+`se_canine_bark`, ... 185 in all, in its `include/seffects.h`). Trimhack registers itself as 5.0's sound
 library ([`src/trimui_sound.c`](src/trimui_sound.c), `SND_LIB_TRIMUI` in the patch) and plays each one by
 the `@` lines at the end of `sounds.txt`: `splash @splash @loud_splash ...` plays `splash.wav` for those
-effects. 136 of the 186 have a recording. The rest, such as horses, cows, birds, bees and applause, stay
-quiet until a line names them. When an effect plays, the message that goes with it doesn't play a second
+effects. 136 have a recording of their own, and 47 more borrow the nearest one (a horse whinnies with the
+dog's whine, bees buzz with the hiss, a zap plays the prayer chime). Only applause and the confirm-prompt
+sound (`paranoid_confirmation`) stay quiet. When an effect plays, the message that goes with it doesn't play a second
 sound. The two cover different ground: 5.0 has no effects for fighting, eating or stairs, and none for a
 potion shattering on a wall, so those still come from messages. `TRIMHACK_SOUNDLOG=1` prints each effect
 and sound as it plays.

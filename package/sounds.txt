@@ -77,3 +77,21 @@ chain        @chain_shatters @chains_rattling_gears_turning @gears_turning_chain
 chain        @bone_rattle @gear_turn
 paper        @rustling_paper @ripping_sound
 squelch      @squelch @splat_from_engulf @splat_egg @egg_splatting @egg_cracking
+# stand-ins: effects with no recording of their own, played with the nearest one
+door_open    @board_squeak @board_squeaks_loudly @squeak
+door_locked  @typing_noise
+kick         @boing @heart_beat @hollow_sound @sceptor_pounding
+hit          @bars_flapp
+miss         @swoosh
+stairs       @guards_footsteps @someone_searching
+pray         @zap @wall_of_force @mutter_incantation @someone_summoning
+levelup      @bugle_playing_reveille @horn_being_played
+grunt        @angry_voice @someone_yells @mutter_imprecations @courtly_conversation
+whine        @avian_screak @squawk @chirp @shrill_whistle @alarm @equine_whinny @equine_whicker
+roar         @bovine_moo @equine_neigh
+hiss         @air_crackles @crackling @soft_crackling @crackling_of_hellfire @rushing_wind_noise
+hiss         @bees @buzz @angry_drone @low_buzzing @low_hum
+bubble       @drain_noises @sewer_song
+coins        @ring_in_drain
+rock         @item_tumble_downwards
+paper        @destroy_web @scratching
