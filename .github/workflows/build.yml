@@ -88,6 +88,14 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev && pip install pillow
       - run: make -j"$(nproc)" desktop
+      - name: sounds.txt names only real NetHack 5.0 effects, each with a recording
+        run: |
+          grep -oE 'seffect\([a-z0-9_]+\)' build/nethack5/include/seffects.h | sed 's/seffect(//; s/)//' > known.txt
+          printf 'achievement\nxp_level_down\n' >> known.txt
+          grep -E '^[a-z_0-9]+ +@' package/sounds.txt > effects.txt
+          bad=$(grep -oE '@[a-z0-9_]+' effects.txt | tr -d @ | sort -u | grep -vxFf known.txt || true)
+          test -z "$bad" || { echo "not NetHack 5.0 effects: $bad"; exit 1; }
+          for n in $(awk '{print $1}' effects.txt | sort -u); do test -f package/sounds/$n.wav || { echo "no $n.wav"; exit 1; }; done
       - name: Every ambience and effect renders (SDL disk driver), with no NaN, silence or clipping
         run: |
           make audiotest

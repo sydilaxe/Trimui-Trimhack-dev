@@ -49,6 +49,22 @@ SOURCES = [
     ("deep_rumble.ogg", "fd107cd69bb2204e07325a2505ef2be74d7ba2432b0f3a8763f46c0c1cee4e12", "underwater-or-space-engine-rumble", "OpenGameArt contributor"),
     ("underwater_or_space_engine_0.ogg", "cfb74a2ae95a9c8119c06e32ddae0ae1e111d4d8ad5e776bf668df14e55909ea", "underwater-or-space-engine-rumble", "OpenGameArt contributor"),
     ("ambient_horror.wav", "23b0da9d4c92e58f76f88dc852579dabcc7acfe84a4ade7de6e01ce7e59b9c25", "ambient-horror", "OpenGameArt contributor"),
+    # NetHack 5.0's sound effects (package/sounds.txt's @lines)
+    ("dog.7z", "ecee65b849048790e963952dd15c74889c89d7c948a629e041caa631886d7662", "dog-sounds", "pauliuw"),
+    ("dog-growl.ogg", "75655fe1bb7415dcd5af93fee82224544bdb03580e710b35e7547388281ab3d5", "dog-growl", "bonebrah"),
+    ("cat_mewfood.wav", "3550f080882b52e236c8810a353756b2e0395fb7dadf0aeface0a06893cd181f", "cat-purr-meow", "kerzoven"),
+    ("cat_mewpurr.wav", "a58487959ee00c812f9f02ca822a668173bcf04a98c6dd98a902514a1d3994ea", "cat-purr-meow", "kerzoven"),
+    ("kitten_mew-1.wav", "b9fd201358a8c9ff119e76a12938c093f9b291aaddc9d5610544a41f150c2dc0", "kitten-mew", "antumdeluge"),
+    ("80-CC0-creature-SFX_0.zip", "5d4002eea42f278e76543bb36e8ddd2cb978588a13271984191d8228f5d26768", "80-cc0-creature-sfx", "rubberduck"),
+    ("80-CC0-RPG-SFX_0.zip", "1c2f06ff4e8563b5b8b745b23cf213c1474142a69bb82bd8f5e10d9b3f7a7bbd", "80-cc0-rpg-sfx", "rubberduck"),
+    ("100-CC0-SFX_0.zip", "a5c135878c132f1c59cca54e60061c296cd0ac27ad031ca2c41b8cd5cab3c706", "100-cc0-sfx", "rubberduck"),
+    ("sfx_100_v2.zip", "0fc61b4494e2e893c0c015ced4877b3f689c7d84a48cb61daecd7ddb52db797b", "100-cc0-sfx-2", "rubberduck"),
+    ("sfx_breaking_and_falling.zip", "e6ee04d91c5f4d30cfda1260d2c9d1faf96fda36319287215fbd07bcb1a80451", "75-cc0-breaking-falling-hit-sfx", "rubberduck"),
+    ("water-splash-slime-sfx.zip", "7cd39abb49d4362a37ba18dc0e454c7dc1d08029d4e5b683149046bc237b2eba", "40-cc0-water-splash-slime-sfx", "rubberduck"),
+    ("explosion_dull.flac", "a463ff6b4cc37321f646ddbe9ff326aef244dea33d3951bc2a833a27cc611bf9", "dull-explosion", "qubodup"),
+    ("laugh-evil-1_0.ogg", "2662d484fd3f174145de1ac7527994d153b109ff8f1ee3ac83591beec58d62e4", "evil-laugh", "antumdeluge"),
+    ("maniacal_laughter_pack_1.ogg", "1891b4b843738ee226950dd20b8f1a9bbbc0eaa7a2360c9d94c9cbfe7a21cf86", "maniacal-laughter-pack-1", "nocturnalvanguard"),
+    ("steam_hisses.zip", "7dc5ae6f43ef0e9a47b8333e1e1508463cb64877ab06baa0259c643a9ab4677f", "steam-release-sounds", "bart"),
 ]
 
 
@@ -67,7 +83,20 @@ def fetch(cache):
             d = os.path.join(cache, "x", os.path.splitext(os.path.basename(local))[0])
             if not os.path.isdir(d):
                 os.makedirs(d)
-                subprocess.run(["7z", "x", "-y", "-o" + d, local], check=True, capture_output=True)
+                unpack(local, d)
+
+
+def unpack(archive, d):
+    """7z if there is one, else Python's zipfile / py7zr"""
+    import shutil
+    if shutil.which("7z"):
+        subprocess.run(["7z", "x", "-y", "-o" + d, archive], check=True, capture_output=True)
+    elif archive.endswith(".zip"):
+        import zipfile
+        zipfile.ZipFile(archive).extractall(d)
+    else:
+        import py7zr
+        py7zr.SevenZipFile(archive).extractall(d)
 
 
 def src(cache, rel):
@@ -113,6 +142,12 @@ def level(x, peak_db=-1.0, rms_db=None):
         if rms > target:
             g *= target / rms
     return x * g
+
+
+def punch(x, k=4.0, peak_db=-2.0):
+    """soft-clipped (tanh): a spiky recording made fuller, so it carries on a small speaker"""
+    x = x / max(1e-9, np.abs(x).max())
+    return level(np.tanh(k * x) / np.tanh(k), peak_db=peak_db)
 
 
 def seq(parts):
@@ -244,6 +279,45 @@ def main():
                      fx(X(ken + "handleCoins2.ogg"), peak_db=-5, rms_db=-19),
                      fx(X(rpg + "inventory/coin.wav"), peak_db=-5, rms_db=-19)])
 
+    # NetHack 5.0's own sound effects (package/sounds.txt maps se_<name> to these)
+    cre = "80-CC0-creature-SFX_0/"
+    rpg2 = "80-CC0-RPG-SFX_0/"
+    bfh = "sfx_breaking_and_falling/bfh1_"
+    wat = "water-splash-slime-sfx/"
+    dog = "dog/Dog/"
+    cut = lambda x, secs: fade(x[:int(secs * SR)], fout=0.25)
+    effect("bark", [fx(X(dog + "Dog Bark%s.wav" % n), peak_db=-4, rms_db=-17) for n in ("", " 2", " 3")]
+           + [fx(X(cre + "barking_01.ogg"), peak_db=-4, rms_db=-17)])
+    effect("growl", [fx(src(cache, "dog-growl.ogg"), peak_db=-4, rms_db=-18)])
+    sad = load(X(dog + "Sad Dog.wav"))
+    whines = [ab for ab in segments(sad) if ab[1] - ab[0] > 0.35 * SR][:2]
+    effect("whine", [fade(level(sad[a:b], peak_db=-5, rms_db=-19), fout=0.08) for a, b in whines])
+    effect("howl", [fx(X(cre + "howl.ogg"), peak_db=-4, rms_db=-18)])
+    effect("meow", [fx(src(cache, f), peak_db=-5, rms_db=-19)
+                    for f in ("cat_mewfood.wav", "kitten_mew-1.wav", "cat_mewpurr.wav")])
+    effect("splash", [punch(fx(X(wat + "splash_%02d.ogg" % i)), k=3, peak_db=-4) for i in (2, 3, 6)])
+    effect("bubble", [fx(X(wat + "bubble_%02d.ogg" % i), peak_db=-6, rms_db=-20) for i in (1, 3)])
+    effect("glass", [punch(fx(X(bfh + "glass_breaking_%02d.ogg" % i)), k=2.5, peak_db=-3) for i in (1, 2, 5)])
+    effect("explosion", [punch(fx(X("100-CC0-SFX_0/explosion.ogg")), k=4, peak_db=-1),
+                         seq([(0, fx(src(cache, "explosion_dull.flac"), peak_db=-1), 1.0),
+                              (0.05, fx(X(bfh + "rock_falling_02.ogg"), peak_db=-6), 0.7)])])
+    effect("rock", [punch(fx(X(bfh + "rock_%s.ogg" % n)), k=6, peak_db=-3)
+                    for n in ("breaking_02", "falling_01", "falling_03")])
+    effect("thunder", [cut(fx(X("sfx_100_v2/sfx100v2_thunder_01.ogg"), peak_db=-2, rms_db=-15), 3.0)])
+    mani = load(src(cache, "maniacal_laughter_pack_1.ogg"))
+    laughs = [ab for ab in segments(mani, min_gap=0.4, min_len=0.8) if (ab[1] - ab[0]) < 3.5 * SR][:2]
+    effect("laugh", [fx(src(cache, "laugh-evil-1_0.ogg"), peak_db=-4, rms_db=-18)]
+           + [fade(level(mani[a:b], peak_db=-4, rms_db=-18), fout=0.1) for a, b in laughs])
+    effect("roar", [fx(X(cre + "roar_%02d.ogg" % i), peak_db=-3, rms_db=-16) for i in (1, 3)]
+           + [fx(X(rpg2 + "creature_roar_01.ogg"), peak_db=-3, rms_db=-16)])
+    effect("hiss", [cut(fx(X("steam_hisses/steam hisses - Marker #%d.wav" % i), peak_db=-6, rms_db=-20), 1.0)
+                    for i in (1, 3)])
+    effect("chain", [fx(X(rpg2 + "chain_%02d.ogg" % i), peak_db=-4, rms_db=-18) for i in (1, 2, 3)])
+    effect("paper", [fx(X("100-CC0-SFX_0/paper_%02d.ogg" % i), peak_db=-6, rms_db=-20) for i in (1, 2, 3)])
+    effect("cough", [fx(X(cre + "cough_%02d.ogg" % i), peak_db=-5, rms_db=-19) for i in (1, 2)])
+    effect("squelch", [fx(X(rpg2 + "creature_slime_%02d.ogg" % i), peak_db=-5, rms_db=-19) for i in (1, 3, 4)])
+    effect("grunt", [fx(X(cre + "grunt_%02d.ogg" % i), peak_db=-4, rms_db=-18) for i in (2, 3)])
+
     # ambience loops (the game layers and crossfades them; src/tui_audio.c)
     loop("cave", load(src(cache, "dungeon_ambient_1_0.ogg")), rms_db=-24)
     loop("drips", load(src(cache, "atmosbasement.mp3_.flac")), rms_db=-26)
@@ -257,8 +331,11 @@ def main():
     with open(os.path.join(OUT_FX, "CREDITS.txt"), "w") as f:
         f.write("Trimhack's sounds are recordings released into the public domain (CC0),\n"
                 "from OpenGameArt (https://opengameart.org/content/<page>). Thank you:\n\n")
+        seen = set()
         for file, _sha, page, who in SOURCES:
-            f.write("  %-36s %s\n" % (page, who))
+            if page not in seen:
+                seen.add(page)
+                f.write("  %-36s %s\n" % (page, who))
         f.write("\nThey were trimmed, levelled and looped by tools/sounds/make_sounds.py.\n")
     print("effects:", len([f for f in os.listdir(OUT_FX) if f.endswith(".wav")]),
           "ambience:", len([f for f in os.listdir(OUT_AMB) if f.endswith(".ogg")]))

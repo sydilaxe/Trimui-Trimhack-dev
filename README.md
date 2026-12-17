@@ -26,7 +26,9 @@ Trimhack is a new NetHack window port (`trimui`, in [`src/`](src)) drawn with SD
 - **Context button.** A goes up or down stairs, picks up what is here, or else searches; the top-right
   corner says which.
 - **Sound.** Effects for fighting, doors, kicks, stairs, levelling up, eating, drinking, praying, dying
-  and picking things up, and a **cave ambience made live** that changes with the place (below).
+  and picking things up, and a **cave ambience made live** that changes with the place (below). NetHack
+  5.0 also names its own sounds as they happen (pets barking and mewing, splashes, breaking glass,
+  explosions, falling rock, thunder, laughter, hissing), and Trimhack plays those too.
 - **Brick Pro:** the right stick looks around the map, R3 shows the whole level, L3 comes back.
 - **Five save slots.** The start screen lists each slot's hero (name, race and role, experience level,
   where, turn); A plays a slot, X deletes its game. The game saves itself if MustardOS closes it.
@@ -83,6 +85,17 @@ one is picked at random, never the same twice running. Replace or add takes free
 [`sounds/sounds.txt`](package/sounds.txt) says which message plays which sound (regular expressions,
 first match wins). Stairs, level up, pickup and gold, and eating and drinking are played by the game
 itself.
+
+NetHack 5.0 has its own sound interface: as things happen it names them (`se_door_open`, `se_splash`,
+`se_canine_bark`, ... 185 in all, in its `include/seffects.h`). Trimhack registers itself as 5.0's sound
+library ([`src/trimui_sound.c`](src/trimui_sound.c), `SND_LIB_TRIMUI` in the patch) and plays each one by
+the `@` lines at the end of `sounds.txt`: `splash @splash @loud_splash ...` plays `splash.wav` for those
+effects. 136 have a recording of their own, and 47 more borrow the nearest one (a horse whinnies with the
+dog's whine, bees buzz with the hiss, a zap plays the prayer chime). Only applause and the confirm-prompt
+sound (`paranoid_confirmation`) stay quiet. When an effect plays, the message that goes with it doesn't play a second
+sound. The two cover different ground: 5.0 has no effects for fighting, eating or stairs, and none for a
+potion shattering on a wall, so those still come from messages. `TRIMHACK_SOUNDLOG=1` prints each effect
+and sound as it plays.
 
 The ambience is recorded loops (`ambience/*.ogg`: cave air, dripping water, a river, fire, wind, a deep
 rumble, an eerie drone, a dread drone) layered per place and crossfaded as you move:

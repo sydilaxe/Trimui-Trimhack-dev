@@ -38,6 +38,10 @@ version on, Trimhack can also update itself over Wi-Fi.
 **Sound**
 - Real recordings, all public domain (CC0, from OpenGameArt): fighting, being hit, doors, kicks, stairs,
   levelling up, eating, drinking, praying, dying, picking things up and gold, several takes each.
+- NetHack 5.0's own sound effects: the game names its sounds as they happen, and Trimhack plays them.
+  Pets bark, growl, whine and mew; you hear splashes, bubbling, breaking glass, explosions, falling rock,
+  thunder, laughter, roars, hissing, chains, rustling paper and squelches. 183 of 5.0's 185 effects play a
+  sound: 136 with their own recording, the rest borrowing the nearest one.
 - Recorded ambience layered per place: cave air and drips, the Mines' rumble, rivers and fountains,
   Gehennom's fire and dread, wind in the quest and the towers, and the Planes. START → Sound volumes
   (0 turns either off).
