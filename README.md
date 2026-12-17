@@ -16,7 +16,11 @@ Trimhack is a new NetHack window port (`trimui`, in [`src/`](src)) drawn with SD
   direction prompts take the d-pad; yes/no questions are buttons; names, wishes and engravings use an
   on-screen keyboard (L1 writes *Elbereth*).
 - **Inventory actions.** Y opens the inventory; A on an item offers what makes sense for it (eat, quaff,
-  wear, put on, zap, apply, drop, throw, ...).
+  wear, put on, zap, apply, drop, throw, ...). In the tile styles, lists show each item's picture.
+- **Character page** (START → Character, or Info in the command popup): the hero's portrait, hit points,
+  power and experience as bars, the six attributes, armour class, gold, where you are, how you are, and
+  every equipment slot with what is in it. A on a slot offers what to do with that item; X shows NetHack's
+  attributes, Y the conduct.
 - **Context button.** A goes up or down stairs, picks up what is here, or else searches; the top-right
   corner says which.
 - **Sound.** Effects for fighting, doors, kicks, stairs, levelling up, eating, drinking, praying, dying

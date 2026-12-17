@@ -92,6 +92,7 @@ const TuiCmd tui_cmds[] = {
     {"teleport", "Teleport", "\024", 3},
     {"pray2", "Pray", "#pray", 3},
     /* Info */
+    {"character", "Character page", "!character", 4},
     {"look", "Look here", ":", 4},
     {"farlook", "Look at...", ";", 4},
     {"whatis", "What is a symbol", "/", 4},

@@ -119,8 +119,8 @@ jobs:
           grep -q "ambience 1$" ../play1.log   # the first level is a cave
           # the script ends as if MustardOS closed the game: it must have saved
           test -f save/slot1 && grep -qx "name=Hero" save/slot1.info
-          # start again: slot 1 is listed, continue it, look around, overview, switch to Fendeep
-          echo "shot:$s/5-continue A A pan:W pan:W shot:$s/6-look R3 shot:$s/7-overview R3 START S S S S S A shot:$s/8-fendeep" > ../play2.txt
+          # start again: slot 1 is listed, continue it, look around, overview, switch to Fendeep, the character page
+          echo "shot:$s/5-continue A A pan:W pan:W shot:$s/6-look R3 shot:$s/7-overview R3 START S S S S S S A shot:$s/8-fendeep START S A shot:$s/10-character B" > ../play2.txt
           HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy TRIMHACK_WINDOWED=1 \
             TRIMHACK_SCRIPT=../play2.txt timeout 60 ./trimhack
           grep -q "^mapstyle=2" trimhack.cfg   # NetHack tiles -> Fendeep, remembered
@@ -133,7 +133,7 @@ jobs:
           HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy TRIMHACK_WINDOWED=1 \
             TRIMHACK_SCRIPT=../play5.txt timeout 60 ./trimhack
           test -f save/slot1 && test ! -f save/slot2
-          for n in 1-tiles 2-commands 3-inventory 4-menu 5-continue 6-look 7-overview 8-fendeep 9-slots; do test -s $s/$n.bmp; done
+          for n in 1-tiles 2-commands 3-inventory 4-menu 5-continue 6-look 7-overview 8-fendeep 9-slots 10-character; do test -s $s/$n.bmp; done
       - name: Self-update against a local fake GitHub (the updater, then from inside the game)
         run: |
           make update-test
