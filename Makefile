@@ -102,6 +102,8 @@ DESK_OBJ := $(addprefix build/obj-desktop$(V)/,$(notdir $(GAMESRC:.c=.o)))
 DEV_OBJ  := $(addprefix build/obj-device$(V)/,$(notdir $(GAMESRC:.c=.o)))
 DESK_LUA := $(addprefix build/lua-desktop/,$(LUACSRC:.c=.o))
 DEV_LUA  := $(addprefix build/lua-device/,$(LUACSRC:.c=.o))
+# Lua's sources arrive with the NetHack clone
+$(LUASRC): $(NH)/.patched ;
 vpath %.c $(NH)/src $(NH)/sys/share $(NH)/sys/unix src third_party/brick
 
 SDL_DESK := $(shell sdl2-config --cflags 2>/dev/null | sed 's|-I\([^ ]*\)/SDL2|-I\1|')
@@ -234,7 +236,7 @@ desktop: build/desktop$(V)/$(APP)
 build/obj-desktop$(V)/%.o: %.c $(NH)/.hostdata $(wildcard src/*.h) $(MBED_SRC) | build/obj-desktop$(V)
 	$(CC) $(GCFLAGS) $(SDL_DESK) -c -o $@ $<
 
-build/lua-desktop/%.o: $(NH)/submodules/lua/%.c $(NH)/.patched | build/lua-desktop
+$(DESK_LUA): build/lua-desktop/%.o: $(NH)/submodules/lua/%.c | build/lua-desktop
 	$(CC) -O2 -std=gnu99 -w $(LUADEFS) -c -o $@ $<
 
 build/desktop$(V)/$(APP): $(DESK_OBJ) $(DESK_LUA) build/host/libmbedtls.a | build/desktop$(V)
@@ -260,7 +262,7 @@ device: build/device$(V)/$(APP)
 build/obj-device$(V)/%.o: %.c $(NH)/.hostdata $(wildcard src/*.h) $(MBED_SRC) | build/obj-device$(V)
 	$(DEV_CC) $(GCFLAGS) -DTRIMHACK_DEVICE -I$(SDL_INC) -c -o $@ $<
 
-build/lua-device/%.o: $(NH)/submodules/lua/%.c $(NH)/.patched | build/lua-device
+$(DEV_LUA): build/lua-device/%.o: $(NH)/submodules/lua/%.c | build/lua-device
 	$(DEV_CC) -O2 -std=gnu99 -w $(LUADEFS) -c -o $@ $<
 
 # a stand-in libSDL2-2.0.so.0: the device's own SDL2 is loaded at run time
