@@ -59,8 +59,13 @@ Trimhack's own tileset: a painted, earthy faerie-tale dungeon (worn flagstones, 
 gnarled folk), made entirely by [`tools/tileset/fendeep.py`](tools/tileset/fendeep.py) at build time
 (no outside art). Each tile is drawn large with soft lit shapes, paper grain and darker wash edges,
 then shrunk to 32×32, shown 1:1 on the Brick. Objects, monsters, traps and effects are see-through
-(magenta key) and drawn over the floor actually under them. Stage 1 paints the terrain, traps, effects
-and every object; monsters are NetHack's own tiles repainted in Fendeep's palette until their stage.
+(magenta key) and drawn over the floor actually under them. Stage 1 painted the terrain, traps, effects
+and every object. Stage 2 paints every monster ([`tools/tileset/monsters.py`](tools/tileset/monsters.py)):
+each is drawn from a body plan picked by its class (standing folk, four-legged beasts, insects and spiders,
+serpents and nagas, fish, bats and birds, dragons, blobs, jellies, fungi, vortices, elementals, golems,
+the dead, angels and demons), then shaped by NetHack's own data for it: its colour, its size, and words in
+its name (a lord wears a circlet, a king a crown, a wizard a starry pointed hat and staff, a soldier a helm
+and spear, a dwarf a beard and pick, a Valkyrie a winged helm, a tourist a straw hat and camera).
 `make fendeep` rebuilds `build/fendeep.bmp` and a sheet of every tile (`build/fendeep-sheet.png`);
 it needs Pillow.
 

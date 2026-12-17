@@ -10,8 +10,8 @@ usage: fendeep.py NETHACK_DIR DATA_TXT OUT.bmp [PREVIEW.png]
 Terrain tiles are opaque. Objects, monsters, traps and effects are painted
 over a transparent ground and saved with magenta (255,0,255) where the
 ground shows through: the game draws the floor first, then these over it.
-Anything not painted yet (monsters, for now) is NetHack's classic tile,
-repainted in Fendeep's palette and grain.
+Monsters are painted by monsters.py from NetHack's monster table. Anything
+not painted is NetHack's classic tile, repainted in Fendeep's palette and grain.
 """
 import math
 import random
@@ -20,6 +20,7 @@ import sys
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
+import monsters
 import sample_fae as F
 from sample_fae import BIG, S, T, Painter, mul, mute
 
@@ -84,7 +85,7 @@ def read_tiles(path):
 
 
 def read_data(path):
-    objs, mons = {}, {}
+    objs, mons = {}, []
     for line in open(path):
         line = line.rstrip("\n")
         if line.startswith("O "):
@@ -94,7 +95,7 @@ def read_data(path):
                                        name=name, descr=descr, idx=int(i)))
         elif line.startswith("M "):
             _, i, let, c, size, name = line.split(" ", 5)
-            mons[name] = dict(let=int(let), color=int(c), size=int(size), name=name)
+            mons.append(dict(cls=int(let), color=int(c), size=int(size), name=name))
     return objs, mons
 
 
@@ -1011,10 +1012,18 @@ def main():
     nh, data, out = sys.argv[1], sys.argv[2], sys.argv[3]
     preview = sys.argv[4] if len(sys.argv) > 4 else None
     share = nh + "/win/share/"
-    objs, _mons = read_data(data)
+    objs, mons = read_data(data)
     tiles = []
+    # monsters.txt follows NetHack's monster table, with tiles for some monsters
+    # this build leaves out (never shown): walk the two together
+    mi = 0
     for name, rows in read_tiles(share + "monsters.txt"):
-        tiles.append(keyed(classic(rows, len(tiles))))     # monsters: their own stage, later
+        m = mons[mi] if mi < len(mons) and mons[mi]["name"] == name else None
+        t = monsters.monster_tile(m, len(tiles)) if m else None
+        if m:
+            mi += 1
+        tiles.append(keyed(t) if t is not None else keyed(classic(rows, len(tiles))))
+    assert mi == len(mons), "monster %d (%s) has no tile" % (mi, mons[mi]["name"])
     for name, rows in read_tiles(share + "objects.txt"):
         tiles.append(object_tile(name, len(tiles), objs, rows))
     other = read_tiles(share + "other.txt")
