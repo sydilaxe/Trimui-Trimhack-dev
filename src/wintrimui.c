@@ -224,6 +224,25 @@ static void draw_tile_in(Tileset *ts, int t, int x, int y, int size)
     }
 }
 
+/* a menu line's picture: the tile on a dark square framed in the panel's
+ * colour; Fendeep's see-through things sit on its floor, as on the map */
+int tui_draw_icon(int glyph, int x, int y, int size)
+{
+    Tileset *ts = cur_tiles();
+    int t;
+    if (!ts || glyph < 0 || glyph >= MAX_GLYPH)
+        return 0;
+    t = glyph2tile[glyph];
+    if (t < 0 || t >= ts->n)
+        return 0;
+    tui_fill(x - 1, y - 1, size + 2, size + 2, COL_PANEL2);
+    tui_fill(x, y, size, size, COL_BG);
+    if (ts->keyed && !glyph_is_cmap(glyph))
+        draw_tile_in(ts, glyph2tile[cmap_to_glyph(S_room)], x, y, size);
+    draw_tile_in(ts, t, x, y, size);
+    return 1;
+}
+
 /* the next map style that can be shown */
 static void next_map_style(void)
 {
@@ -1036,6 +1055,7 @@ static void trimui_add_menu(winid win, int glyph, const anything *id, CHAR_P ch,
         (void) mapglyph(glyph, &och, &oc, &os, 0, 0, 0);
         it->sym = och;
         it->symcolor = nh_color(oc);
+        it->glyph = glyph + 1;
     }
     (void) gch;
 }
@@ -1867,9 +1887,11 @@ static char pick_item(const char *query, const char *letters)
             {
                 int oc, och;
                 unsigned os;
-                (void) mapglyph(obj_to_glyph(o, rn2_on_display_rng), &och, &oc, &os, 0, 0, 0);
+                int gl = obj_to_glyph(o, rn2_on_display_rng);
+                (void) mapglyph(gl, &och, &oc, &os, 0, 0, 0);
                 items[n].sym = och;
                 items[n].symcolor = nh_color(oc);
+                items[n].glyph = gl + 1;
             }
         } else if (isalpha((uchar) c))
             continue; /* a letter with nothing on it */

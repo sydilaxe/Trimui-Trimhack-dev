@@ -41,7 +41,7 @@ static void list_geo(TuiList *L, ListGeo *g)
     g->line = tui_line(s) + 2;
     for (i = 0; i < L->n; i++) {
         int c = (int) strlen(L->items[i].text) + 6 + (L->items[i].right ? (int) strlen(L->items[i].right) + 2 : 0)
-                + (L->items[i].sym ? 2 : 0);
+                + (L->items[i].glyph ? 3 : L->items[i].sym ? 2 : 0);
         if (c > maxc)
             maxc = c;
     }
@@ -129,7 +129,9 @@ void tui_list_draw(TuiList *L)
             x += 4 * adv;
         } else if (L->how != TUI_PICK_NONE && !it->selectable)
             x += 0;
-        if (it->sym) {
+        if (it->glyph && tui_draw_icon(it->glyph - 1, x, y + (g.line - 2 - UI_ICON) / 2, UI_ICON)) {
+            x += UI_ICON + 10;
+        } else if (it->sym) {
             tui_fill(x - 2, y + 1, adv + 4, g.line - 4, COL_BG);
             tui_glyph(x, y, s, it->sym, it->symcolor ? it->symcolor : COL_TEXT);
             x += 2 * adv;

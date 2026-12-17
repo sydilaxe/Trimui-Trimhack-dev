@@ -21,6 +21,7 @@ typedef struct {
     int accel;        /* the letter NetHack gave it, or 0 */
     int sym;          /* a map symbol to show, or 0 */
     Uint32 symcolor;
+    int glyph;        /* a NetHack glyph + 1, drawn as its tile in the tile styles, or 0 */
     const char *right; /* small label on the right */
     long data;        /* the maker's */
 } TuiItem;
@@ -47,6 +48,9 @@ typedef struct TuiList {
 
 /* the game screen under the popups (wintrimui.c) */
 void tui_draw_scene(void);
+/* draws a glyph's tile size x size at x,y; 0 when the map is text (wintrimui.c) */
+int tui_draw_icon(int glyph, int x, int y, int size);
+#define UI_ICON 32 /* menu pictures: NetHack's tiles 2x, Fendeep 1:1 */
 
 /* PICK_ONE: the chosen index or -1; PICK_ANY: 1 accepted (items[].selected) or -1;
  * PICK_NONE: 0 when closed. A custom TL_EXIT returns L->result. */
