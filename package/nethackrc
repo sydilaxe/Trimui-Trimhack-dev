@@ -1,6 +1,6 @@
 # Trimhack: NetHack options. Edit to taste: see the NetHack Guidebook.
 # number_pad must stay off (Trimhack sends hjklyubn for movement).
-OPTIONS=!number_pad,color,hilite_pet,hilite_pile,lit_corridor
+OPTIONS=number_pad:0,color,hilite_pet,hilite_pile,lit_corridor
 OPTIONS=!autopickup,pickup_types:$?!/="+
 OPTIONS=time,showexp,showscore,!rest_on_space,mention_walls
 OPTIONS=menucolors,statushilites:10

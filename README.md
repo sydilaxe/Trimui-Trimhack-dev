@@ -140,6 +140,25 @@ How it is put together:
 - The game is cross-compiled with `zig cc -target aarch64-linux-gnu.2.28 -mcpu=cortex_a53` against a stub
   `libSDL2-2.0.so.0` (the firmware's SDL2 is used at run time). The binary needs glibc 2.17 or newer.
 
+### NetHack 5.0 (preview)
+
+The same window port also builds against NetHack 5.0.0 (released May 2026). Add `NHV=5` to any target:
+
+```bash
+make NHV=5 run      # desktop
+```
+
+```bash
+make NHV=5 package  # MustardOS package
+```
+
+It uses its own folders (`build/nethack5`, `build/desktop5`, `build/device5`), so both versions can be built
+side by side. It clones tag `NetHack-5.0.0_Released` with its pinned Lua submodule, applies
+[`patches/nethack-5.0.0-trimui.patch`](patches/nethack-5.0.0-trimui.patch), and builds the Lua level files into
+`nhdat` with NetHack's own Linux hints. `src/nhcompat.h` covers the differences between the two versions.
+Not yet done: Fendeep (5.0 has male and female monster tiles and new tiles, so the preview uses NetHack's tiles).
+5.0 can't read 3.6.7 save files.
+
 Desktop keys (for testing): arrows move, Enter = A, Esc = B, Tab = X, Insert = Y, PgUp/PgDn = L1/R1,
 Home/End = L2/R2, F1/F2, F9 = SELECT, F10 = START, and letters go straight to NetHack.
 `TRIMHACK_SCRIPT=file` plays scripted button presses and saves screenshots (see `src/tui_input.c`).

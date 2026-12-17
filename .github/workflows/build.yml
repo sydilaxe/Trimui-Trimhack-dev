@@ -158,6 +158,48 @@ jobs:
           name: screenshots
           path: build/shots/
 
+  nethack5:
+    name: NetHack 5.0 preview (desktop play + MustardOS package)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev && pip install ziglang==0.14.1 pillow
+      - run: make -j"$(nproc)" NHV=5 desktop
+      - name: A new game (no tutorial), a save, continuing it, a second slot
+        run: |
+          make NHV=5 gamedir DEST=build/desktop5
+          mkdir -p build/shots5
+          cd build/desktop5
+          s=../shots5
+          run() {
+            echo "$1" > ../play.txt
+            HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy TRIMHACK_WINDOWED=1 \
+              TRIMHACK_SCRIPT=../play.txt timeout 60 ./trimhack 2>&1 | tee ../play.log
+          }
+          run "A START A A A wait:300 k:n wait:300 shot:$s/1-map X shot:$s/2-commands B Y shot:$s/3-inventory B START shot:$s/4-menu B"
+          grep -q "(NetHack 5.0.0)" ../play.log
+          test -f save/slot1 && grep -qx "name=Hero" save/slot1.info
+          run "shot:$s/5-continue A A pan:W pan:W shot:$s/6-look R3 shot:$s/7-overview R3 START S A shot:$s/8-character B"
+          run "S A B B B B k:Z k:o k:e START A A A wait:300 k:n wait:300"
+          test -f save/slot1 && test -f save/slot2 && grep -qx "name=Zoe" save/slot2.info
+          for n in 1-map 2-commands 3-inventory 4-menu 5-continue 6-look 7-overview 8-character; do test -s $s/$n.bmp; done
+      - name: MustardOS package
+        run: |
+          make -j"$(nproc)" NHV=5 package
+          file build/device5/trimhack | grep -q "ARM aarch64"
+          readelf -d build/device5/trimhack | grep -q "libSDL2-2.0.so.0"
+          if objdump -T build/device5/trimhack | grep -o "GLIBC_[0-9.]*" | sort -uV | awk -F'[_.]' '$2 > 2 || ($2 == 2 && $3 > 28)' | grep .; then
+            echo "::error::the binary needs a glibc newer than 2.28"; exit 1
+          fi
+          mv build/Trimhack-mustardos.muxapp build/Trimhack-nethack5-preview-mustardos.muxapp
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Trimhack-nethack5-preview
+          path: |
+            build/Trimhack-nethack5-preview-mustardos.muxapp
+            build/shots5/
+
   release:
     name: Publish release
     # runs for: a pushed v* (or V*) tag, a release created on the website, or a manual run with a tag filled in

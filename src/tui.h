@@ -53,10 +53,10 @@ void tui_panel(int x, int y, int w, int h);
 
 /* ------------------------------------------------------------------ input */
 typedef enum { TEV_NONE, TEV_DIR, TEV_BTN, TEV_KEY, TEV_QUIT, TEV_PAN } TevType;
-enum { DIR_N, DIR_NE, DIR_E, DIR_SE, DIR_S, DIR_SW, DIR_W, DIR_NW };
+enum { TDIR_N, TDIR_NE, TDIR_E, TDIR_SE, TDIR_S, TDIR_SW, TDIR_W, TDIR_NW };
 typedef struct {
     TevType type;
-    int dir;    /* TEV_DIR, TEV_PAN (right stick): DIR_N.. */
+    int dir;    /* TEV_DIR, TEV_PAN (right stick): TDIR_N.. */
     int repeat; /* TEV_DIR: 1 if an auto-repeat */
     int btn;    /* TEV_BTN: BiButton (presses only) */
     int key;    /* TEV_KEY: a character typed on a keyboard */

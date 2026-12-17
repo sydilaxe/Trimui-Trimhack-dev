@@ -50,14 +50,14 @@ static void qpush(Tev e)
 static int bits_dir(int b)
 {
     switch (b) {
-    case DB_U: return DIR_N;
-    case DB_U | DB_R: return DIR_NE;
-    case DB_R: return DIR_E;
-    case DB_D | DB_R: return DIR_SE;
-    case DB_D: return DIR_S;
-    case DB_D | DB_L: return DIR_SW;
-    case DB_L: return DIR_W;
-    case DB_U | DB_L: return DIR_NW;
+    case DB_U: return TDIR_N;
+    case DB_U | DB_R: return TDIR_NE;
+    case DB_R: return TDIR_E;
+    case DB_D | DB_R: return TDIR_SE;
+    case DB_D: return TDIR_S;
+    case DB_D | DB_L: return TDIR_SW;
+    case DB_L: return TDIR_W;
+    case DB_U | DB_L: return TDIR_NW;
     }
     return -1;
 }
@@ -161,7 +161,7 @@ static void right_stick(float x, float y)
     if (m > 0.3f) {
         float a = atan2f(y, x);
         int sector = (int) floorf((a + (float) M_PI / 8) / ((float) M_PI / 4));
-        static const int sd[8] = {DIR_E, DIR_NE, DIR_N, DIR_NW, DIR_W, DIR_SW, DIR_S, DIR_SE};
+        static const int sd[8] = {TDIR_E, TDIR_NE, TDIR_N, TDIR_NW, TDIR_W, TDIR_SW, TDIR_S, TDIR_SE};
         rs_dir = sd[((sector % 8) + 8) % 8];
         rs_fast = m > 0.85f;
         if (was < 0)
