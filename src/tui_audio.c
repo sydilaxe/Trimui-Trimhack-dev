@@ -45,6 +45,7 @@ typedef struct {
     char name[32];
     Take take[MAXTAKES]; /* name.wav, name2.wav, ... */
     int ntakes, last;
+    Uint32 started; /* SDL_GetTicks() when it last started */
 } Snd;
 static Snd snds[MAXSNDS];
 static int nsnds;
@@ -65,6 +66,16 @@ typedef struct {
 } Rule;
 static Rule rules[MAXRULES];
 static int nrules;
+
+/* NetHack 5.0's sound effects (se_door_open, ...): which sound each plays */
+#define MAXEFFECTS 256
+typedef struct {
+    char se[40], snd[32];
+} Effect;
+static Effect effects[MAXEFFECTS];
+static int neffects;
+static Uint32 effect_at; /* when an effect last played: its message stays quiet */
+static int sound_log;
 
 /* ------------------------------------------------------------------ ambience */
 /* the loops, and how much of each every place has */
@@ -250,6 +261,16 @@ static void load_rules(void)
         re = p;
         if (!*re || strlen(name) >= sizeof rules[0].snd)
             continue;
+        if (*re == '@') { /* "<sound> @effect @effect ...": NetHack 5.0's effects */
+            char *tok;
+            for (tok = strtok(re, " \t"); tok && neffects < MAXEFFECTS; tok = strtok(NULL, " \t"))
+                if (tok[0] == '@' && tok[1] && strlen(tok + 1) < sizeof effects[0].se) {
+                    snprintf(effects[neffects].se, sizeof effects[0].se, "%s", tok + 1);
+                    snprintf(effects[neffects].snd, sizeof effects[0].snd, "%s", name);
+                    neffects++;
+                }
+            continue;
+        }
         if (regcomp(&rules[nrules].re, re, REG_EXTENDED | REG_NOSUB) != 0) {
             fprintf(stderr, "trimhack: sounds.txt: bad pattern %s\n", re);
             continue;
@@ -269,6 +290,7 @@ int tui_audio_init(void)
         return 0;
     }
     audio_ok = 1;
+    sound_log = env_int("TRIMHACK_SOUNDLOG", 0);
     load_rules();
     open_device();
     tui_audio_volumes();
@@ -365,17 +387,23 @@ static Snd *get_snd(const char *name)
     return s;
 }
 
-void tui_sfx(const char *name)
+static void sfx_gain_at(const char *name, float gain)
 {
     Snd *s;
     Take *t;
     int i, best = -1, k;
+    Uint32 now = SDL_GetTicks();
 
     if (!dev || sfx_gain <= 0)
         return;
     s = get_snd(name);
     if (!s || !s->ntakes)
         return;
+    if (s->started && now - s->started < 150)
+        return; /* an effect and its message: one sound, not two */
+    s->started = now;
+    if (sound_log)
+        fprintf(stderr, "trimhack: sound %s\n", name);
     k = rand() % s->ntakes; /* a take, not the last one again */
     if (s->ntakes > 1 && k == s->last)
         k = (k + 1) % s->ntakes;
@@ -395,10 +423,33 @@ void tui_sfx(const char *name)
         voices[best].pcm = t->pcm;
         voices[best].frames = t->frames;
         voices[best].pos = 0;
-        voices[best].gain = 1.0f;
+        voices[best].gain = gain;
         sounds_this_turn++;
     }
     SDL_UnlockAudioDevice(dev);
+}
+
+void tui_sfx(const char *name)
+{
+    sfx_gain_at(name, 1.0f);
+}
+
+int tui_sound_effect(const char *se, int volume)
+{
+    int i;
+    if (sound_log)
+        fprintf(stderr, "trimhack: effect %s %d\n", se, volume);
+    if (!dev)
+        return 0;
+    for (i = 0; i < neffects; i++)
+        if (!strcmp(effects[i].se, se)) {
+            /* NetHack's volume is 0-100: quieter for far or soft sounds, never silent */
+            float g = volume <= 0 || volume > 100 ? 1.0f : 0.4f + 0.6f * volume / 100.0f;
+            sfx_gain_at(effects[i].snd, g);
+            effect_at = SDL_GetTicks();
+            return 1;
+        }
+    return 0;
 }
 
 void tui_sound_message(const char *msg)
@@ -406,6 +457,8 @@ void tui_sound_message(const char *msg)
     int i;
     if (!dev || !msg || sounds_this_turn >= 4) /* a flood of messages: not a flood of sounds */
         return;
+    if (effect_at && SDL_GetTicks() - effect_at < 150)
+        return; /* NetHack played this message's sound as an effect */
     for (i = 0; i < nrules; i++)
         if (regexec(&rules[i].re, msg, 0, NULL, 0) == 0) {
             tui_sfx(rules[i].snd);

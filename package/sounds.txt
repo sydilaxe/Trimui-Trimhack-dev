@@ -7,6 +7,13 @@
 # Played by the game itself, not from this list (the files can still be
 # replaced): stairs (changing level), levelup, pickup (items into the pack),
 # coins (gold into the pack), eat and drink (when you choose what to eat or drink).
+#
+# NetHack 5.0 also names many sounds itself as they happen: a door opening,
+# a sink's pipes, a dog barking. A line whose pattern is a list of @names
+# plays that sound for those effects (the names are NetHack's se_<name>
+# effects, plus @achievement and @xp_level_down). An effect with no line is
+# quiet. When an effect plays, the message that goes with it stays quiet, so
+# a door opening is heard once. NetHack 3.6.7 has no effects and skips these lines.
 
 death        ^You die\.\.\.
 pray         ^You begin praying to
@@ -29,3 +36,44 @@ door_close   ^The door closes\.
 door_locked  ^This door is locked\.
 eat          ^(This|That) .* (is|was) (delicious|bland|okay|terrible|tasty)
 eat          ^You finish eating
+# things breaking and blowing up (NetHack 5.0 also plays some of these as effects)
+glass        (shatters|shatters into a thousand pieces)!?$
+explosion    (explodes|blows up)!$
+
+# ---- NetHack 5.0 sound effects
+door_open    @door_open @door_unlock_and_open
+door_close   @lid_slams_open_falls_shut
+door_locked  @tumbler_click @soft_click @klick @loud_click
+kick         @door_crash_open @crash_door @kick_door_it_crashes_open @kick_door_it_shatters @kaboom_door_explodes
+kick         @thud @thump @klunk @klunk_pipe @clanking_pipe @iron_ball_hits_you @boomerang_klonk @someone_bowling
+hit          @bang_weapon_side @clash @sword_blade_rings @clank @clanging_sound @bars_clink @bars_clonk @bars_whang @bars_whap
+hurt         @groan @groans_and_moans @scream @shriek @screech
+drink        @mon_chugging_potion @slurping_sound @gurgle @faint_sloshing
+eat          @masticating_sound @crunching_sound
+pray         @divine_music @chant @faint_chime
+levelup      @achievement
+# pets and other beasts
+bark         @canine_bark @canine_yip
+growl        @canine_growl @growl @snarl
+whine        @canine_whine @canine_yelp @canine_yowl @yelp @squeal
+howl         @canine_howl @wail @sad_wailing @wailing_of_the_banshee
+meow         @feline_meow @feline_mew @feline_yip @feline_yelp @feline_yowl @feline_purr
+roar         @roar @deafening_roar_atmospheric @bovine_bellow @croc_bellow @elephant_trumpet @jabberwock_burble
+hiss         @hiss @cockatrice_hiss @snakes_hissing @angry_snakes @snake_rattle @sizzling
+grunt        @grunt @orc_grunt
+cough        @cough @dry_throat_rattle
+laugh        @laughter @sinister_laughter @maniacal_laughter
+# water, fire and stone
+splash       @splash @loud_splash @faint_splashing @gushing_sound @kerplunk_boulder_gone
+bubble       @furious_bubbling @bubble_rising
+glass        @potion_crash_and_break @glass_shattering @glass_crashing @crash_something_broke
+explosion    @explosion @kaboom @kaboom_boom_boom @kaablamm_of_mine @blast @zap_then_explosion @loud_pop
+rock         @crashing_rock @boulder_drop @stone_breaking @stone_crumbling @crumbling_sound @crashing_boulder
+rock         @kadoom_boulder_falls_in @crashed_ceiling @rumbling_of_earth @crash_through_floor @smashing_and_crushing
+rock         @crushing_sound @crash @crash_throne_destroyed @loud_crash @crashing_sound @cracking_sound @sharp_crack
+rock         @monster_behind_boulder @rumbling
+thunder      @thunderclap @distant_thunder @bolt_of_lightning
+chain        @chain_shatters @chains_rattling_gears_turning @gears_turning_chains_rattling @iron_ball_dragging_you
+chain        @bone_rattle @gear_turn
+paper        @rustling_paper @ripping_sound
+squelch      @squelch @splat_from_engulf @splat_egg @egg_splatting @egg_cracking

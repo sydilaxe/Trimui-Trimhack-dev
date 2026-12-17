@@ -12,6 +12,30 @@ index e266ad0..ba74fda 100644
  /* path and file name extension for compression program */
  #define COMPRESS "/usr/bin/compress" /* Lempel-Ziv compression */
  #define COMPRESS_EXTENSION ".Z"      /* compress's extension */
+diff --git a/include/sndprocs.h b/include/sndprocs.h
+index d09e4e1..7685899 100755
+--- a/include/sndprocs.h
++++ b/include/sndprocs.h
+@@ -36,6 +36,9 @@ enum soundlib_ids {
+ #endif
+ #ifdef SND_LIB_QTSOUND
+     soundlib_qtsound,
++#endif
++#ifdef SND_LIB_TRIMUI
++    soundlib_trimui,
+ #endif
+     soundlib_notused
+ };
+@@ -194,7 +197,8 @@ SoundAchievement(0, sa2_xpleveldown, level);
+         || defined(SND_LIB_OPENAL) || defined(SND_LIB_SDL_MIXER) \
+         || defined(SND_LIB_MINIAUDIO) || defined(SND_LIB_FMOD) \
+         || defined(SND_LIB_SOUND_ESCCODES) || defined(SND_LIB_VISSOUND) \
+-        || defined(SND_LIB_WINDSOUND) || defined(SND_LIB_MACSOUND)
++        || defined(SND_LIB_WINDSOUND) || defined(SND_LIB_MACSOUND) \
++        || defined(SND_LIB_TRIMUI)
+ 
+ /* shortcut for conditional code in other files */
+ #define SND_LIB_INTEGRATED
 diff --git a/include/winprocs.h b/include/winprocs.h
 index 7ec7de0..aa5384d 100644
 --- a/include/winprocs.h
@@ -82,7 +106,7 @@ index 68be1f8..00d3a96 100644
      static struct {
          int nhkf, ret;
 diff --git a/src/mdlib.c b/src/mdlib.c
-index 9096f6e..d02eb2e 100644
+index 9096f6e..1522e73 100644
 --- a/src/mdlib.c
 +++ b/src/mdlib.c
 @@ -110,6 +110,9 @@ struct win_information {
@@ -95,6 +119,40 @@ index 9096f6e..d02eb2e 100644
  #ifdef TTY_GRAPHICS
      { "tty",
        /* testing TILES_IN_GLYPHMAP here would bring confusion because it could
+@@ -227,6 +230,9 @@ static struct soundlib_information soundlib_opts[] = {
+ #ifdef SND_LIB_QTSOUND
+     { soundlib_qtsound, "soundlib_qtsound",
+         "https://doc.qt.io/qt-5/qsoundeffect.html", FALSE },
++#endif
++#ifdef SND_LIB_TRIMUI
++    { soundlib_trimui, "soundlib_trimui", "", FALSE },
+ #endif
+     { 0, 0, 0, FALSE },
+ };
+diff --git a/src/sounds.c b/src/sounds.c
+index be48f9e..b3e5f08 100644
+--- a/src/sounds.c
++++ b/src/sounds.c
+@@ -1722,6 +1722,9 @@ extern struct sound_procs macsound_procs;
+ #ifdef SND_LIB_QTSOUND
+ extern struct sound_procs qtsound_procs;
+ #endif
++#ifdef SND_LIB_TRIMUI
++extern struct sound_procs trimui_sound_procs;
++#endif
+ 
+ static struct sound_procs nosound_procs = {
+     SOUNDID(nosound),
+@@ -1773,6 +1776,9 @@ static struct sound_choices {
+ #ifdef SND_LIB_QTSOUND
+     { &qtsound_procs },
+ #endif
++#ifdef SND_LIB_TRIMUI
++    { &trimui_sound_procs },
++#endif
+ };
+ 
+ void
 diff --git a/src/windows.c b/src/windows.c
 index f8490f9..8a607b8 100644
 --- a/src/windows.c
@@ -120,10 +178,21 @@ index f8490f9..8a607b8 100644
      { &tty_procs, win_tty_init CHAINR(0) },
  #endif
 diff --git a/sys/unix/unixmain.c b/sys/unix/unixmain.c
-index eca90d4..e41dd77 100644
+index eca90d4..6e39d1f 100644
 --- a/sys/unix/unixmain.c
 +++ b/sys/unix/unixmain.c
-@@ -567,7 +567,13 @@ whoami(void)
+@@ -115,6 +115,10 @@ main(int argc, char *argv[])
+     soundlibchoice = soundlib_macsound;
+     assign_soundlib(soundlibchoice);
+ #endif
++#if defined(SND_LIB_TRIMUI)
++    soundlibchoice = soundlib_trimui;
++    assign_soundlib(soundlibchoice);
++#endif
+ #endif
+ 
+ #ifdef CHDIR /* otherwise no chdir() */
+@@ -567,7 +571,13 @@ whoami(void)
       * Note that we trust the user here; it is possible to play under
       * somebody else's name.
       */

@@ -40,6 +40,10 @@ SOUND
   (CC0): sounds/CREDITS.txt. The effects are WAV files in sounds/, several
   takes each (hit.wav, hit2.wav ...; yours can replace or add to them), and
   sounds/sounds.txt says which message plays which.
+  NetHack 5.0 also names its own sounds as they happen (a pet barking or
+  mewing, a splash, breaking glass, an explosion, falling rock, thunder,
+  laughter, hissing); the @ lines at the end of sounds.txt say which
+  recording each one plays.
 
 UPDATES
   With Wi-Fi on, Trimhack checks for a new version when it starts. If there is

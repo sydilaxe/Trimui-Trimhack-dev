@@ -10,7 +10,11 @@ int main(void)
     int p;
     static const char *const fx[] = {"hit", "miss", "kill", "hurt", "door_open", "door_close", "door_locked",
                                      "kick", "stairs", "levelup", "eat", "drink", "pray", "death",
-                                     "pickup", "coins"};
+                                     "pickup", "coins",
+                                     /* NetHack 5.0's effects (sounds.txt's @lines) */
+                                     "bark", "growl", "whine", "howl", "meow", "roar", "hiss", "grunt",
+                                     "cough", "laugh", "splash", "bubble", "glass", "explosion", "rock",
+                                     "thunder", "chain", "paper", "squelch"};
     tui_cfg_load();
     tui_cfg.sfx = 10;
     tui_cfg.amb = 10;

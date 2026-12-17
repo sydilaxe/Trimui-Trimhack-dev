@@ -45,7 +45,7 @@ SDL_INC  := third_party/SDL2-2.30.9-headers
 ifeq ($(NHV),5)
 NHDEFS   := -DDLB -DTRIMUI_GRAPHICS -DNOTTYGRAPHICS -DTILES_IN_GLYPHMAP \
             -DDEFAULT_WINDOW_SYS=\"trimui\" -DHACKDIR=\".\" -DTIMED_DELAY -DDUMPLOG \
-            -DTRIMHACK_VERSION=\"$(VERSION)\" -DTRIMHACK_NH5
+            -DTRIMHACK_VERSION=\"$(VERSION)\" -DTRIMHACK_NH5 -DSND_LIB_TRIMUI
 HACKCSRC := allmain.c alloc.c apply.c artifact.c attrib.c ball.c bones.c botl.c calendar.c \
 	cfgfiles.c cmd.c coloratt.c dbridge.c decl.c detect.c dig.c display.c dlb.c do.c \
 	do_name.c do_wear.c dog.c dogmove.c dokick.c dothrow.c drawing.c dungeon.c earlyarg.c \

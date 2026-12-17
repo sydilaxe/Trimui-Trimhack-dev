@@ -117,6 +117,7 @@ void tui_audio_event(const SDL_Event *e);
 void tui_audio_volumes(void);          /* after tui_cfg.sfx / amb change */
 void tui_sfx(const char *name);        /* plays sounds/<name>.wav */
 void tui_sound_message(const char *m); /* sounds/sounds.txt: the first pattern that matches */
+int tui_sound_effect(const char *se, int volume); /* NetHack 5.0's se_<name>: sounds.txt's @lines */
 void tui_sound_turn(void);             /* a new turn: the cap on message sounds starts again */
 void tui_ambience(int preset);         /* AMB_*: fades to it */
 

@@ -18,7 +18,20 @@ from OpenGameArt (https://opengameart.org/content/<page>). Thank you:
   fireplace-sound-loop                 OpenGameArt contributor
   windy-ambient-noise                  OpenGameArt contributor
   underwater-or-space-engine-rumble    OpenGameArt contributor
-  underwater-or-space-engine-rumble    OpenGameArt contributor
   ambient-horror                       OpenGameArt contributor
+  dog-sounds                           pauliuw
+  dog-growl                            bonebrah
+  cat-purr-meow                        kerzoven
+  kitten-mew                           antumdeluge
+  80-cc0-creature-sfx                  rubberduck
+  80-cc0-rpg-sfx                       rubberduck
+  100-cc0-sfx                          rubberduck
+  100-cc0-sfx-2                        rubberduck
+  75-cc0-breaking-falling-hit-sfx      rubberduck
+  40-cc0-water-splash-slime-sfx        rubberduck
+  dull-explosion                       qubodup
+  evil-laugh                           antumdeluge
+  maniacal-laughter-pack-1             nocturnalvanguard
+  steam-release-sounds                 bart
 
 They were trimmed, levelled and looped by tools/sounds/make_sounds.py.
