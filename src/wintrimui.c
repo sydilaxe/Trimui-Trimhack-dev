@@ -1688,6 +1688,11 @@ static int get_key(void)
     input_starts();
     tui_input_flush();
     for (;;) {
+        /* closed while one of Trimhack's popups was up: the popup took the event */
+        if (program_state.done_hup) {
+            show_cursor = FALSE;
+            return '\033';
+        }
         show_cursor = TRUE;
         draw_scene_cursor();
         if (trimui_in_getpos)
