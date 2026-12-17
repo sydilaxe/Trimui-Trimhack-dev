@@ -239,6 +239,11 @@ def folk(f, skin, cloth, o):
         if o.get("longhair"):
             for s in (-1, 1):
                 f.limb([(cx + s * 3, head_y - 2), (cx + s * 3.6, head_y + 2), (cx + s * 3.4, head_y + 5)], 1.6, 1.0, hc)
+    if o.get("goggles"):
+        f.limb([(cx - 3.3, head_y - 0.6), (cx + 3.3, head_y - 0.6)], 0.6, 0.6, (50, 46, 44), shade=False)
+        for ex in (cx - 1.4, cx + 1.4):
+            f.dot(ex, head_y - 0.5, 1.15, (50, 46, 44))
+            f.dot(ex, head_y - 0.5, 0.75, (150, 210, 190))
     if o.get("snakes"):
         for i in range(7):
             a = math.pi * (1.05 + i * 0.15)
@@ -353,6 +358,10 @@ def draw_held(f, wpn, x, y):
         f.limb([(x, y + 1), (x, y - 6)], 0.8, 0.8, WOOD)
         f.limb([(x, y - 6), (x + 2.6, y - 8.4)], 0.3, 0.3, STEEL_D, shade=False)
         f.blob(x + 3.4, y - 9, 1.5, 1.5, STEEL, 0.15)
+    elif wpn == "syringe":
+        f.limb([(x, y), (x + 0.8, y - 5)], 1.1, 1.1, (200, 220, 214))
+        f.limb([(x + 0.2, y - 1.6), (x + 0.6, y - 4.2)], 0.7, 0.7, (110, 200, 90), shade=False)
+        f.limb([(x + 0.8, y - 5), (x + 1.1, y - 7.4)], 0.25, 0.2, STEEL, shade=False)
     elif wpn == "wand":
         f.limb([(x, y), (x + 1, y - 6)], 0.7, 0.7, (170, 160, 150))
         f.dot(x + 1.1, y - 6.6, 1.0, GLOW)
@@ -414,6 +423,11 @@ def person(m, seed):
         o["build"] = "thin"
         if n == "imp" or "quasit" in n:
             o["wings"] = "bat"
+    elif cl == QUANTMECH and "genetic" in n:
+        # NetHack 5.0's genetic engineer: a lab coat, goggles, a syringe of green
+        o["hat"], o["weapon"], cloth = None, "syringe", (214, 216, 210)
+        o["robe"], o["belt"], o["goggles"] = True, False, True
+        o["hair"] = (60, 46, 36)
     elif cl == QUANTMECH:
         o["hat"], o["weapon"], cloth = None, "wand", (190, 190, 180)
         o["robe"], o["glint"] = True, (140, 200, 220)
@@ -763,6 +777,8 @@ def beast(m, seed, o=None):
     col = c(m["color"])
     if col == NHC[7] or col == NHC[8]:
         col = (150, 140, 124)
+    if has(n, "displacer"):
+        col = (86, 96, 150)   # a dusky blue-black panther, light enough to read
     kind = o.get("kind")
     if not kind:
         kind = {DOG: "dog", FELINE: "cat", UNICORN: "horse", RODENT: "rodent", RUSTMONST: "bug", LIZARD: "lizard",
@@ -871,6 +887,17 @@ def beast(m, seed, o=None):
         if cl == UMBER_:
             f.eyes(hx - 1.2, hx + 0.8, hy - 0.8, 0.8, INK, glint=GLOW if "umber" in n else (200, 200, 240))
             f.poly([(hx - 3, hy + 1.6), (hx - 5, hy + 3.4), (hx - 2.4, hy + 2.6)], BONE)
+        if has(n, "displacer"):
+            # NetHack 5.0's displacer beast: two shoulder tentacles with barbed pads,
+            # and a faint second image beside it (it is never quite where it seems)
+            arcs = [[(cx - L + 5, by - H * 0.5), (cx - L + 4, by - H - 5), (cx - 1, by - H - 9.5), (cx + 3, by - H - 9)],
+                    [(cx - L + 7, by - H * 0.5), (cx - 1, by - H - 3), (cx + 6, by - H - 5), (cx + 10, by - H - 2.5)]]
+            for arc in arcs:
+                f.limb(arc, 1.3, 0.7, mul(col, 0.9))
+                ex, ey = arc[-1]
+                f.blob(ex, ey, 1.9, 1.3, mul(col, 1.3), 0.2)
+                f.dot(ex + 0.9, ey - 0.3, 0.35, BONE)
+            f.dot(hx - hr * 0.3, hy - hr * 0.35, 0.6, (120, 220, 150))
         if has(n, "Cerberus"):
             for dy in (-3.6, 3.0):
                 f.blob(hx + 1, hy + dy, hr * 0.9, hr * 0.8, col, 0.08)
@@ -1436,7 +1463,17 @@ def monster_tile(m, seed, sex=None):
     if fn is None:
         return None
     f = fn(m, seed)
-    return f.finish(seed)
+    t = f.finish(seed)
+    if "displacer" in m["name"]:
+        # its blurred double, a little behind and to the side
+        ghost = t.copy()
+        ghost.putalpha(ghost.split()[3].point(lambda v: v * 35 // 100))
+        out = t.copy()
+        out.paste((0, 0, 0, 0), (0, 0) + t.size)
+        out.alpha_composite(ghost, (5, -1))
+        out.alpha_composite(t)
+        t = out
+    return t
 
 
 def kop_tile(m, seed):
