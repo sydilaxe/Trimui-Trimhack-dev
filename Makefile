@@ -280,31 +280,30 @@ build/obj-desktop$(V) build/obj-device$(V) build/desktop$(V) build/device$(V) bu
 
 # ---------------------------------------------------------------- game folder
 # Fendeep, Trimhack's painted tileset (tools/tileset/fendeep.py; needs Pillow)
-build/dumpdata: tools/tileset/dumpdata.c $(NH)/.hostdata
-	$(CC) -O -std=gnu11 -w -I$(NH)/include -DNOTPARMDECL -DDLB -DTRIMUI_GRAPHICS -DNOTTYGRAPHICS \
-		-o $@ $< $(NH)/src/monst.o $(NH)/src/objects.o
+ifeq ($(NHV),5)
+DUMPDEFS := -DTRIMHACK_NH5
+else
+DUMPDEFS := -DNOTPARMDECL -DDLB -DTRIMUI_GRAPHICS -DNOTTYGRAPHICS
+endif
+build/dumpdata$(V): tools/tileset/dumpdata.c $(NH)/.hostdata
+	$(CC) -O -std=gnu11 -w -I$(NH)/include $(DUMPDEFS) -o $@ $< $(NH)/src/monst.o $(NH)/src/objects.o
 
-build/tiledata.txt: build/dumpdata
-	build/dumpdata > $@
+build/tiledata$(V).txt: build/dumpdata$(V)
+	build/dumpdata$(V) > $@
 
-build/fendeep.bmp: build/tiledata.txt $(wildcard tools/tileset/*.py)
-	cd tools/tileset && python3 fendeep.py ../../$(NH) ../../build/tiledata.txt ../../$@ ../../build/fendeep-sheet.png
+build/fendeep$(V).bmp: build/tiledata$(V).txt $(wildcard tools/tileset/*.py)
+	cd tools/tileset && python3 fendeep.py ../../$(NH) ../../build/tiledata$(V).txt ../../$@ ../../build/fendeep$(V)-sheet.png
 
-fendeep: build/fendeep.bmp
+fendeep: build/fendeep$(V).bmp
 
 # DEST gets the game's read-only files (data, config, font, tiles, sounds, ambience)
-# 5.0 runs on the classic tiles until Fendeep covers its tile list
-ifeq ($(NHV),5)
-FENDEEP_BMP :=
-else
-FENDEEP_BMP := build/fendeep.bmp
-endif
+FENDEEP_BMP := build/fendeep$(V).bmp
 gamefiles: $(FENDEEP_BMP)
 	@test -n "$(DEST)" || (echo "usage: make gamefiles DEST=dir" && exit 1)
 	mkdir -p $(DEST)/sounds $(DEST)/ambience
 	cp package/sounds/*.wav package/sounds/CREDITS.txt package/sounds.txt $(DEST)/sounds/
 	cp package/ambience/*.ogg $(DEST)/ambience/
-	$(if $(FENDEEP_BMP),cp $(FENDEEP_BMP) $(DEST)/)
+	cp $(FENDEEP_BMP) $(DEST)/fendeep.bmp
 	cp $(NH)/dat/nhdat $(NH)/dat/nhtiles.bmp $(addprefix $(NH)/dat/,$(DATNODLB)) $(DEST)/
 	cp package/sysconf package/DejaVuSansMono.ttf package/DejaVu-LICENSE.txt package/cacert.pem $(DEST)/
 	cp package/nethackrc $(DEST)/nethackrc.default

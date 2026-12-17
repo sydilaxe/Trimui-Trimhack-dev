@@ -17,6 +17,7 @@ import math
 import random
 import re
 import sys
+import zlib
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
@@ -79,7 +80,7 @@ def read_tiles(path):
             tiles.append((name, [[pal.get(ch, (0, 0, 0)) for ch in r] for r in rows]))
             name = None
             continue
-        if name is not None and line.strip():
+        if name is not None and line.strip() and not line.startswith("#"):   # 5.0 has #_ notes
             rows.append(line.strip())
     return tiles
 
@@ -95,7 +96,13 @@ def read_data(path):
                                        name=name, descr=descr, idx=int(i)))
         elif line.startswith("M "):
             _, i, let, c, size, name = line.split(" ", 5)
-            mons.append(dict(cls=int(let), color=int(c), size=int(size), name=name))
+            male = female = name
+            sex = "-"
+            if "|" in name:   # NetHack 5.0: neutral|male|female|sex
+                name, male, female, sex = name.split("|")
+                male, female = male or name, female or name
+            mons.append(dict(cls=int(let), color=int(c), size=int(size), name=name,
+                             male=male, female=female, sex=sex))
     return objs, mons
 
 
@@ -233,7 +240,7 @@ def ground(seed, kind):
     return rgb.filter(ImageFilter.GaussianBlur(2)).resize((T, T), Image.LANCZOS)
 
 
-def feature(name, seed):
+def feature(name, seed, altar=(160, 152, 136)):
     """the furniture of the dungeon, painted over a transparent ground"""
     p = Painter(seed)
     if name == "staircase up":
@@ -255,7 +262,7 @@ def feature(name, seed):
             p.limb([(10, y), (22, y)], 1.2, 1.2, WOOD_D)
     elif name == "altar":
         p.poly([(5, 28), (6, 14), (26, 14), (27, 28)], (130, 124, 112))
-        p.poly([(4, 15), (16, 11), (28, 15), (16, 18)], (160, 152, 136))
+        p.poly([(4, 15), (16, 11), (28, 15), (16, 18)], altar)
         for x in (10, 22):
             p.limb([(x, 14), (x, 8)], 1.6, 1.4, BONE)
             p.blob(x, 6.6, 0.9, 1.6, (240, 190, 90), 0.2, shade=False)
@@ -475,7 +482,76 @@ def fleshy(part, seed):
     return p.finish(seed)
 
 
+POSITIONS = ["top left", "top center", "top right", "middle left", "middle center", "middle right",
+             "bottom left", "bottom center", "bottom right"]
+WALLPARTS = {"vertical": "vertical wall", "horizontal": "horizontal wall", "tlcorn": "top left corner wall",
+             "trcorn": "top right corner wall", "blcorn": "bottom left corner wall",
+             "brcorn": "bottom right corner wall", "cross wall": "cross wall", "tuwall": "tuwall",
+             "tdwall": "tdwall", "tlwall": "tlwall", "trwall": "trwall"}
+ALTARCOL = {"unaligned": (150, 146, 140), "chaotic": (170, 70, 60), "neutral": (110, 150, 90),
+            "lawful": (210, 200, 160), "other": (130, 110, 170)}
+
+
+def other_tile_nh5(name, seed, classic_rows):
+    """NetHack 5.0's names for the map tiles, and the tiles 3.6.7 doesn't have.
+    None: the name is the same as 3.6.7's"""
+    if name in ("stone", "unexplored", "nothing"):
+        return ground(seed, "stone")
+    m = re.match(r"(main|mines|gehennom|knox|sokoban) walls (.*)", name)
+    if m:
+        return stone_wall(seed, {"main": "dungeon", "mines": "mine"}.get(m.group(1), m.group(1)))
+    m = re.match(r"engraving in a (room|corridor)", name)
+    if m:
+        under = F.floor(seed).convert("RGBA") if m.group(1) == "room" else other_tile("lit corridor", seed, classic_rows).convert("RGBA")
+        under.alpha_composite(engraving(seed))
+        return under.convert("RGB")
+    m = re.match(r"branch (staircase|ladder) (up|down)", name)
+    if m:
+        # the stairs to another branch: the same steps, a lamp beside them
+        t = feature("%s %s" % m.groups(), seed)
+        p = Painter(seed + 1)
+        p.blob(27, 6, 1.6, 2.2, (240, 190, 90), 0.2, shade=False)
+        p.limb([(27, 8), (27, 13)], 0.8, 0.8, IRON)
+        t.alpha_composite(p.finish(seed + 1))
+        return on_floor(t, seed)
+    m = re.match(r"(\w+) altar", name)
+    if m and m.group(1) in ALTARCOL:
+        return on_floor(feature("altar", seed, ALTARCOL[m.group(1)]), seed)
+    if name == "wall of lava":
+        lava = ground(seed, "lava")
+        return ImageChops.multiply(lava, Image.new("RGB", lava.size, (200, 150, 140)))
+    m = re.match(r"\w+(?: \w+)? zap (\d) (\d)", name)
+    if m:
+        return keyed(beam(ZAPCOL[int(m.group(1)) - 1], int(m.group(2))))
+    m = re.match(r"explosion (\w+) (.+)", name)
+    if m and m.group(2) in POSITIONS:
+        c = {"dark": (70, 50, 96), "noxious": (110, 150, 60), "muddy": (130, 100, 60), "wet": (90, 140, 190),
+             "magical": (170, 110, 210), "fiery": (230, 120, 40), "frosty": (200, 226, 240)}[m.group(1)]
+        return keyed(blast(c, POSITIONS.index(m.group(2)), zlib.crc32(m.group(1).encode()) & 0xffff))
+    if name in ("trapped door", "trapped chest"):
+        return keyed(classic(classic_rows, seed))
+    return None
+
+
+def engraving(seed):
+    """words scratched into the ground"""
+    p = Painter(seed)
+    r = p.r
+    for row in range(3):
+        x = r.uniform(4, 8)
+        y = 10 + row * 6
+        while x < 26:
+            w = r.uniform(2, 5)
+            p.limb([(x, y + r.uniform(-0.5, 0.5)), (x + w, y + r.uniform(-0.5, 0.5))], 0.7, 0.6,
+                   (40, 34, 30), shade=False)
+            x += w + r.uniform(1.2, 2.5)
+    return p.finish(seed)
+
+
 def other_tile(name, seed, classic_rows):
+    t = other_tile_nh5(name, seed, classic_rows)
+    if t is not None:
+        return t
     if name in ("dark part of a room",) and seed == 0:
         return ground(seed, "stone")
     walls = {"vertical wall", "horizontal wall", "top left corner wall", "top right corner wall",
@@ -526,7 +602,7 @@ def other_tile(name, seed, classic_rows):
     if m:
         c = {"noxious": (110, 150, 60), "muddy": (130, 100, 60), "wet": (90, 140, 190),
              "magical": (170, 110, 210), "fiery": (230, 120, 40), "frosty": (200, 226, 240)}[m.group(1)]
-        return keyed(blast(c, int(m.group(2)), hash(m.group(1)) & 0xffff))
+        return keyed(blast(c, int(m.group(2)), zlib.crc32(m.group(1).encode()) & 0xffff))
     if name.startswith("explosion "):
         return keyed(blast((230, 120, 40), ["top left", "top centre", "top right", "middle left",
                                             "middle center", "middle right", "bottom left",
@@ -774,7 +850,7 @@ def draw_object(o, seed):
             if "unlabeled" not in d and n != "blank paper":
                 for y in (12, 15, 18, 21):
                     p.limb([(11, y + 0.3), (21, y - 0.4)], 0.5, 0.5, (110, 86, 64), shade=False)
-                seal = NHCOL[(hash(d) % 6) + 1] if d else (150, 40, 40)
+                seal = NHCOL[(zlib.crc32(d.encode()) % 6) + 1] if d else (150, 40, 40)
                 p.blob(16.3, 17, 1.6, 1.4, seal, 0.2)
     elif cls == 10:    # spellbooks: the cover the description gives
         cover = c
@@ -999,12 +1075,24 @@ def object_tile(name, seed, objs, classic_rows):
             o = dict(cls=9, mat=4, color=7, sub=0, name="scroll", descr=name, idx=0)
         elif "dragon scale" in name:
             o = dict(cls=3, mat=8, color=15, sub=0 if "mail" in name else 0, name=name, descr="", idx=0)
-    if o is None or o["cls"] == 1:
+    # NetHack 5.0's "generic" objects are the class symbols (']', '!', ...): kept
+    if o is None or o["cls"] == 1 or o["name"].startswith("generic "):
         return keyed(classic(classic_rows, seed))
     painted = draw_object(o, seed)
     if painted is None:
         return keyed(classic(classic_rows, seed))
     return keyed(painted)
+
+
+def statue(t):
+    """a monster's tile carved in stone: its shading in grey, the key kept"""
+    key = Image.new("RGB", t.size, KEY)
+    see = ImageChops.difference(t, key).convert("L").point(lambda v: 255 if v > 8 else 0)
+    g = t.convert("L").point(lambda v: int(70 + v * 0.75))
+    stone = Image.merge("RGB", (g, g.point(lambda v: int(v * 0.98)), g.point(lambda v: int(v * 0.94))))
+    out = key.copy()
+    out.paste(stone, (0, 0), see)
+    return out
 
 
 # ---------------------------------------------------------------- the sheet
@@ -1016,20 +1104,34 @@ def main():
     tiles = []
     # monsters.txt follows NetHack's monster table, with tiles for some monsters
     # this build leaves out (never shown): walk the two together
+    # NetHack 5.0 has a male and a female tile for each monster ("giant ant,male")
     mi = 0
     for name, rows in read_tiles(share + "monsters.txt"):
+        name, _, sex = name.partition(",")
         m = mons[mi] if mi < len(mons) and mons[mi]["name"] == name else None
-        t = monsters.monster_tile(m, len(tiles)) if m else None
-        if m:
+        t = None
+        if m and sex:
+            # a monster that is always one sex looks the same on both tiles
+            paint = sex if m["sex"] == "-" else None
+            seed = len(tiles) - (1 if sex == "female" else 0)
+            t = monsters.monster_tile(dict(m, name=m[sex]), seed, paint)
+        elif m:
+            t = monsters.monster_tile(m, len(tiles))
+        if m and sex != "male":
             mi += 1
         tiles.append(keyed(t) if t is not None else keyed(classic(rows, len(tiles))))
     assert mi == len(mons), "monster %d (%s) has no tile" % (mi, mons[mi]["name"])
+    nmon = len(tiles)
     for name, rows in read_tiles(share + "objects.txt"):
         tiles.append(object_tile(name, len(tiles), objs, rows))
     other = read_tiles(share + "other.txt")
     for i, (name, rows) in enumerate(other):
         t = other_tile(name if i else "dark part of a room", i, rows)
         tiles.append(t.convert("RGB") if t.mode != "RGB" else t)
+    if nmon > len(mons) + 20:
+        # NetHack 5.0's tile2bmp ends with every monster again in grey: statues
+        for i in range(nmon):
+            tiles.append(statue(tiles[i]))
     n = len(tiles)
     rows_ = (n + PER_ROW - 1) // PER_ROW
     sheet = Image.new("RGB", (PER_ROW * T, rows_ * T), KEY)

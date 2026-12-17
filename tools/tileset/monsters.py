@@ -108,6 +108,11 @@ def folk(f, skin, cloth, o):
     """a standing figure. o: dict of options
     build: thin / normal / stocky / broad; robe; legs; hat; weapon; shield;
     beard; hair; ears; eyes; wings; tail; horns; cape; trim"""
+    if SEX == "female" and o.get("face") not in ("skull", "hood") and not o.get("snakes"):
+        # NetHack 5.0's female tile: no beard, long hair
+        o = dict(o, beard=None, longhair=True)
+        if not o.get("hair"):
+            o["hair"] = F.rng(int(f.r.random() * 1e6)).choice(HAIR)
     build = o.get("build", "normal")
     w = {"thin": 0.85, "normal": 1.0, "stocky": 1.18, "broad": 1.35}[build]
     cx = 16
@@ -507,9 +512,9 @@ def person(m, seed):
     elif "elf" in n:
         o.update(weapon="bow" if "Woodland" in n else "sword")
     # rank
-    if has(n, "lord", "king", "Elvenking", "chieftain", "Lord ", "Master", "King"):
+    if has(n, "lord", "lady", "king", "queen", "Elvenking", "chieftain", "Lord ", "Master", "King"):
         if o.get("hat") in (None, "helm", "cap", "hood"):
-            o["hat"] = "crown" if has(n, "king", "King") else "circlet"
+            o["hat"] = "crown" if has(n, "king", "King", "queen") else "circlet"
     if female and not o.get("hair") and not o.get("snakes"):
         o["hair"], o["longhair"] = hair, True
     elif not o.get("hair") and cl == HUMAN and not o.get("hat"):
@@ -1416,8 +1421,15 @@ def lizard(m, seed):
     return beast(m, seed, {"kind": "lizard"})
 
 
-def monster_tile(m, seed):
-    """the painted tile, or None to keep the classic one"""
+# which of NetHack 5.0's two tiles is being painted: "male", "female" or None
+SEX = None
+
+
+def monster_tile(m, seed, sex=None):
+    """the painted tile, or None to keep the classic one. sex: NetHack 5.0's
+    male or female tile (folk get long hair and no beard on the female one)"""
+    global SEX
+    SEX = sex
     if m["cls"] == KOP:
         return kop_tile(m, seed)
     fn = painter_for(m)

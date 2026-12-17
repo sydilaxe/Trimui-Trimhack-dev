@@ -156,8 +156,10 @@ It uses its own folders (`build/nethack5`, `build/desktop5`, `build/device5`), s
 side by side. It clones tag `NetHack-5.0.0_Released` with its pinned Lua submodule, applies
 [`patches/nethack-5.0.0-trimui.patch`](patches/nethack-5.0.0-trimui.patch), and builds the Lua level files into
 `nhdat` with NetHack's own Linux hints. `src/nhcompat.h` covers the differences between the two versions.
-Not yet done: Fendeep (5.0 has male and female monster tiles and new tiles, so the preview uses NetHack's tiles).
-5.0 can't read 3.6.7 save files.
+Fendeep covers 5.0's tile list too: each monster's male and female tile (folk get long hair and no beard on
+the female one; a monster that is always one sex looks the same on both), the stone statues 5.0 draws for every
+monster, its new map tiles (engravings, alignment altars, branch stairs, wall of lava, each branch's walls) and
+its new objects. 5.0 can't read 3.6.7 save files: a slot holding one starts a new game.
 
 Desktop keys (for testing): arrows move, Enter = A, Esc = B, Tab = X, Insert = Y, PgUp/PgDn = L1/R1,
 Home/End = L2/R2, F1/F2, F9 = SELECT, F10 = START, and letters go straight to NetHack.

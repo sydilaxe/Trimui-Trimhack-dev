@@ -179,10 +179,11 @@ jobs:
           run "A START A A A wait:300 k:n wait:300 shot:$s/1-map X shot:$s/2-commands B Y shot:$s/3-inventory B START shot:$s/4-menu B"
           grep -q "(NetHack 5.0.0)" ../play.log
           test -f save/slot1 && grep -qx "name=Hero" save/slot1.info
-          run "shot:$s/5-continue A A pan:W pan:W shot:$s/6-look R3 shot:$s/7-overview R3 START S A shot:$s/8-character B"
+          run "shot:$s/5-continue A A pan:W pan:W shot:$s/6-look R3 shot:$s/7-overview R3 START S S S S S S A shot:$s/9-fendeep START S A shot:$s/8-character B"
+          grep -q "Fendeep: 2320 tiles" ../play.log
           run "S A B B B B k:Z k:o k:e START A A A wait:300 k:n wait:300"
           test -f save/slot1 && test -f save/slot2 && grep -qx "name=Zoe" save/slot2.info
-          for n in 1-map 2-commands 3-inventory 4-menu 5-continue 6-look 7-overview 8-character; do test -s $s/$n.bmp; done
+          for n in 1-map 2-commands 3-inventory 4-menu 5-continue 6-look 7-overview 8-character 9-fendeep; do test -s $s/$n.bmp; done
       - name: MustardOS package
         run: |
           make -j"$(nproc)" NHV=5 package
@@ -191,6 +192,7 @@ jobs:
           if objdump -T build/device5/trimhack | grep -o "GLIBC_[0-9.]*" | sort -uV | awk -F'[_.]' '$2 > 2 || ($2 == 2 && $3 > 28)' | grep .; then
             echo "::error::the binary needs a glibc newer than 2.28"; exit 1
           fi
+          unzip -l build/Trimhack-mustardos.muxapp | grep -q "Trimhack/fendeep.bmp$"
           mv build/Trimhack-mustardos.muxapp build/Trimhack-nethack5-preview-mustardos.muxapp
       - uses: actions/upload-artifact@v4
         if: always()
