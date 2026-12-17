@@ -14,8 +14,9 @@ kill         ^You (kill|destroy)
 kick         ^(WHAMM|As you kick the door)
 kick         ^You kick 
 hit          ^You (hit|smite|bash|strike|bite|butt|sting|claw|whip|thrust|slash)
-# something hitting you: "The jackal bites!"
-hurt         (hits|bites|kicks|stings|butts|claws|touches|smites|whips|thrusts|slashes|punches|scratches|headbutts)!$
+# something hitting you: "The jackal bites!", "The jackal bites again!" (NetHack 5.0),
+# "The homunculus touches you!"
+hurt         (hits|bites|kicks|stings|butts|claws|touches|touches you|smites|whips|thrusts|slashes|punches|scratches|headbutts)( again)?!$
 # others fighting near you: "The kitten bites the newt."
 hit          ^(The|Your) .* (hits|bites|kicks|stings|butts|claws|touches|smites|whips|thrusts|slashes) 
 miss         ^You miss
