@@ -1,6 +1,6 @@
 # Trimhack
 
-[NetHack 3.6.7](https://github.com/NetHack/NetHack) for the **TrimUI Brick, Brick Hammer and Brick Pro**
+[NetHack 5.0](https://github.com/NetHack/NetHack) for the **TrimUI Brick, Brick Hammer and Brick Pro**
 under **MustardOS (muOS)**, played with the buttons alone: no keyboard needed.
 
 **Latest release:** [v0.2.0](../../releases/tag/v0.2.0) · [all releases](../../releases)
@@ -10,6 +10,8 @@ Trimhack is a new NetHack window port (`trimui`, in [`src/`](src)) drawn with SD
 - **Three map styles**, switched in the game menu (START → Map style) and remembered: NetHack's own
   16×16 tiles shown at 2× (default), **Fendeep** (Trimhack's own painted 32×32 set, below), or coloured
   text with line-drawn walls. Five zoom steps each; the map follows the hero.
+- **Fade to dark.** What you remember but can't see now is drawn darker, and fades as it leaves your sight
+  (START → Fade to dark turns it off). You and the monsters you sense stay bright.
 - **Command popup (X).** Every command, in tabs (Common, Items, Actions, Magic, Info, Game).
   Highlight one and press **L1, R1, L2, R2, F1 or F2** to put it on that button; saved in `trimhack.cfg`.
 - **Prompts are popups.** "What do you want to eat? [fg or ?*]" becomes a list of those items;
@@ -66,7 +68,7 @@ serpents and nagas, fish, bats and birds, dragons, blobs, jellies, fungi, vortic
 the dead, angels and demons), then shaped by NetHack's own data for it: its colour, its size, and words in
 its name (a lord wears a circlet, a king a crown, a wizard a starry pointed hat and staff, a soldier a helm
 and spear, a dwarf a beard and pick, a Valkyrie a winged helm, a tourist a straw hat and camera).
-`make fendeep` rebuilds `build/fendeep.bmp` and a sheet of every tile (`build/fendeep-sheet.png`);
+`make fendeep` rebuilds `build/fendeep-nh5.bmp` and a sheet of every tile (`build/fendeep-nh5-sheet.png`);
 it needs Pillow.
 
 ## Sound
@@ -131,35 +133,26 @@ make run            # desktop build in a window (needs SDL2 dev files)
 
 How it is put together:
 
-- `make` clones NetHack at tag `NetHack-3.6.7_Released` into `build/nethack` and applies
-  [`patches/nethack-3.6.7-trimui.patch`](patches/nethack-3.6.7-trimui.patch) (registers the window port,
-  lets it know when the game is picking a map position, drops `compress`).
-- NetHack's own tools (makedefs, lev_comp, dgn_comp, dlb, tilemap, tile2bmp) are built and run on the
-  build machine to make `nhdat`, `nhtiles.bmp` and the generated sources; the data is the same on the
-  device (both LP64, little-endian).
+- `make` clones NetHack at tag `NetHack-5.0.0_Released` (released May 2026) with its pinned Lua submodule into
+  `build/nethack5` and applies [`patches/nethack-5.0.0-trimui.patch`](patches/nethack-5.0.0-trimui.patch)
+  (registers the window port, puts saves in slots, lets it know when the game is picking a map position,
+  drops `compress`).
+- NetHack's own Linux hints build its tools (makedefs, dlb, tilemap, tile2bmp) on the build machine to make
+  `nhdat` (the Lua level files included), `nhtiles.bmp` and the generated sources; the data is the same on the
+  device (both LP64, little-endian). Lua is compiled into the game.
 - The game is cross-compiled with `zig cc -target aarch64-linux-gnu.2.28 -mcpu=cortex_a53` against a stub
-  `libSDL2-2.0.so.0` (the firmware's SDL2 is used at run time). The binary needs glibc 2.17 or newer.
+  `libSDL2-2.0.so.0` (the firmware's SDL2 is used at run time). The binary needs glibc 2.25 or newer.
+- Fendeep is painted for 5.0's tile list: each monster's male and female tile (folk get long hair and no
+  beard on the female one; a monster that is always one sex looks the same on both), the stone statue 5.0
+  draws for every monster, and its new map tiles and objects.
 
-### NetHack 5.0 (preview)
+### NetHack 3.6.7
 
-The same window port also builds against NetHack 5.0.0 (released May 2026). Add `NHV=5` to any target:
-
-```bash
-make NHV=5 run      # desktop
-```
-
-```bash
-make NHV=5 package  # MustardOS package
-```
-
-It uses its own folders (`build/nethack5`, `build/desktop5`, `build/device5`), so both versions can be built
-side by side. It clones tag `NetHack-5.0.0_Released` with its pinned Lua submodule, applies
-[`patches/nethack-5.0.0-trimui.patch`](patches/nethack-5.0.0-trimui.patch), and builds the Lua level files into
-`nhdat` with NetHack's own Linux hints. `src/nhcompat.h` covers the differences between the two versions.
-Fendeep covers 5.0's tile list too: each monster's male and female tile (folk get long hair and no beard on
-the female one; a monster that is always one sex looks the same on both), the stone statues 5.0 draws for every
-monster, its new map tiles (engravings, alignment altars, branch stairs, wall of lava, each branch's walls) and
-its new objects. 5.0 can't read 3.6.7 save files: a slot holding one starts a new game.
+The port also still builds against NetHack 3.6.7: add `NHV=3` to any target (`make NHV=3 run`,
+`make NHV=3 package`). It uses `build/nethack`, [`patches/nethack-3.6.7-trimui.patch`](patches/nethack-3.6.7-trimui.patch)
+and its own output folders (`build/desktop-nh3`, `build/device-nh3`). [`src/nhcompat.h`](src/nhcompat.h) covers the
+differences between the two. Each save slot records the NetHack version that wrote it: 5.0 can't load a
+3.6.7 save, so the slot list marks one with its version and offers to start a new game there.
 
 Desktop keys (for testing): arrows move, Enter = A, Esc = B, Tab = X, Insert = Y, PgUp/PgDn = L1/R1,
 Home/End = L2/R2, F1/F2, F9 = SELECT, F10 = START, and letters go straight to NetHack.

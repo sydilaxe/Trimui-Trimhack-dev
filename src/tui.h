@@ -83,6 +83,7 @@ typedef struct {
     int tiles;                 /* map style: 0 text, 1 NetHack tiles, 2 Fendeep */
     int tzoom;                 /* tiles: zoom step */
     int boxwalls;              /* line-drawing walls */
+    int fade;                  /* what is out of sight fades to dark */
     int msglines;              /* message lines above the map */
     int sfx, amb;              /* sound effects, ambience: 0..10 */
     char lastname[32];

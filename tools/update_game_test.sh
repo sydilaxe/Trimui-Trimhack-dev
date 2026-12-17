@@ -38,7 +38,7 @@ echo "update game test: the slot screen offered v9.9.9, installed it and exited 
 
 # 2: in a game: start one in slot 1, then START > Check for updates
 echo 0.0.1 > $T/app/VERSION
-echo "A START A A A START S S S S S S S S S S S S A wait:1500 A wait:4000" > $T/s2.txt
+echo "A START A A A wait:300 k:n wait:300 START S S S S S S S S S S S S S A wait:1500 A wait:4000" > $T/s2.txt
 rc=$(run $PWD/$T/s2.txt $PWD/$T/log2.txt)
 cat $T/log2.txt
 test "$rc" = 75 || fail "the game menu's update didn't exit 75 (it exited $rc)"

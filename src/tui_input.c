@@ -396,7 +396,7 @@ void tui_input_init(void)
 
 /* Testing without a device: TRIMHACK_SCRIPT=file plays a list of inputs,
  * one per word: A B X Y L1 R1 L2 R2 F1 F2 SELECT START MENU, N NE E SE S SW
- * W NW (directions), k:c (a key), shot:name (canvas to name.bmp), quit,
+ * W NW (directions), k:c (a key; k:^F a control key), shot:name (canvas to name.bmp), quit,
  * hold (stop reading: wait for real input), pan:<dir> (right stick), wait:ms. */
 static FILE *script;
 static int script_next(Tev *ev)
@@ -453,6 +453,8 @@ static int script_next(Tev *ev)
         if (!strncmp(w, "k:", 2)) {
             ev->type = TEV_KEY;
             ev->key = (unsigned char) w[2];
+            if (w[2] == '^' && w[3]) /* k:^F: a control key */
+                ev->key = w[3] & 0x1f;
             return 1;
         }
         if (!strcmp(w, "hold")) { /* stop here: wait for real input (or a signal) */

@@ -391,6 +391,41 @@ void tui_textview(const char *title, char **lines, int n)
 }
 
 /* ------------------------------------------------------------------ choices */
+/* split prompt into lines no wider than w; returns the line count */
+#define CHOICE_LINES 6
+static int choice_wrap(const char *prompt, int w, char out[CHOICE_LINES][256])
+{
+    int n = 0;
+    const char *p = prompt;
+
+    while (*p && n < CHOICE_LINES) {
+        int len = 0, brk = 0;
+        while (p[len] && len < 255) {
+            char t[256];
+            memcpy(t, p, len + 1);
+            t[len + 1] = 0;
+            if (tui_text_w(UI_SIZE_TITLE, t) > w && brk)
+                break;
+            if (p[len] == ' ' || !p[len + 1])
+                brk = len + 1;
+            len++;
+        }
+        if (!p[len])
+            brk = len;
+        else if (!brk)
+            brk = len;
+        memcpy(out[n], p, brk);
+        out[n][brk] = 0;
+        while (brk > 0 && out[n][brk - 1] == ' ')
+            out[n][--brk] = 0;
+        n++;
+        p += brk;
+        while (*p == ' ')
+            p++;
+    }
+    return n ? n : 1;
+}
+
 int tui_choice(const char *prompt, const char *const *labels, const char *keys, int n, int def)
 {
     Tev ev;
@@ -402,16 +437,21 @@ int tui_choice(const char *prompt, const char *const *labels, const char *keys, 
         for (i = 0; i < n; i++)
             bw += tui_text_w(s, labels[i]) + 36 + gap;
         bw -= gap;
+        char ln[CHOICE_LINES][256];
+        int nl, j;
         tw = tui_text_w(UI_SIZE_TITLE, prompt);
         pw = (tw > bw ? tw : bw) + 48;
         if (pw > tui_W - 24)
             pw = tui_W - 24;
-        ph = tui_line(UI_SIZE_TITLE) * 2 + bh + 40;
+        nl = choice_wrap(prompt, pw - 48, ln);
+        ph = tui_line(UI_SIZE_TITLE) * (nl + 1) + bh + 40;
         px = (tui_W - pw) / 2;
         py = (tui_H - ph) / 2;
         tui_draw_scene();
         tui_panel(px, py, pw, ph);
-        tui_text_clip(px + 24, py + 14, UI_SIZE_TITLE, prompt, COL_TITLE, pw - 48);
+        for (j = 0; j < nl; j++)
+            tui_text_clip(px + 24, py + 14 + j * tui_line(UI_SIZE_TITLE), UI_SIZE_TITLE, ln[j],
+                          COL_TITLE, pw - 48);
         x = px + (pw - bw) / 2;
         if (x < px + 12)
             x = px + 12;

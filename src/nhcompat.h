@@ -19,6 +19,7 @@
 #define NH_urole gu.urole
 #define NH_urace gu.urace
 #define NH_dungeons svd.dungeons
+#define NH_viz_array gv.viz_array
 #define NH_MNAME(ptr) pmname((ptr), flags.female ? FEMALE : MALE)
 #define NH_DESCRIBE_LEVEL(buf) describe_level((buf), 0)
 /* windows.c keeps get_menu_coloring() to itself in 5.0 */
@@ -60,6 +61,7 @@ static inline void nh_mapglyph(int glyph, int *ch, int *color, unsigned *special
 #define NH_urole urole
 #define NH_urace urace
 #define NH_dungeons dungeons
+#define NH_viz_array viz_array
 #define NH_MNAME(ptr) ((ptr)->mname)
 #define NH_DESCRIBE_LEVEL(buf) describe_level(buf)
 #endif

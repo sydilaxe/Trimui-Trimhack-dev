@@ -1,4 +1,4 @@
-# Trimhack: NetHack 3.6.7 for the TrimUI Brick / Brick Pro under MustardOS (muOS).
+# Trimhack: NetHack 5.0 for the TrimUI Brick / Brick Pro under MustardOS (muOS).
 #
 #   make              desktop build (needs SDL2 dev files): build/desktop/trimhack
 #   make run          run the desktop build in a window (keyboard or gamepad)
@@ -6,33 +6,37 @@
 #   make package      build/Trimhack-mustardos.muxapp (copy to ARCHIVE/, install in Archive Manager)
 #   make install SD=/path/to/card
 #
-# NetHack's source is fetched (pinned tag) into build/nethack and patched with
-# patches/nethack-3.6.7-trimui.patch. Its data files (nhdat) are built once on
-# this machine: they are the same for the device (both are LP64 little-endian).
+# NetHack's source is fetched (pinned tag, with its pinned Lua) into
+# build/nethack5 and patched with patches/nethack-5.0.0-trimui.patch. Its data
+# files (nhdat) are built once on this machine: they are the same for the
+# device (both are LP64 little-endian).
 #
 # zig: ZIG=/path/to/zig, or `pip install ziglang==0.14.1` (used as `python3 -m ziglang`)
 #
-# NHV=5 builds against NetHack 5.0.0 instead (a preview: no Fendeep yet), in
-# its own folders (build/nethack5, build/desktop5, build/device5, ...) so both
-# can sit side by side: make NHV=5 run, make NHV=5 package.
+# NHV=3 builds the older NetHack 3.6.7 port instead (build/nethack, and
+# build/desktop-nh3, build/device-nh3 for the game), so both can sit side by
+# side: make NHV=3 run, make NHV=3 package. Objects and generated data are
+# kept apart by version (build/obj-desktop-nh5, build/fendeep-nh5.bmp, ...).
 
 NAME     := Trimhack
 APP      := trimhack
 # the version: src/version.h, or VERSION=x.y.z (a release is built as its tag's version)
 VERSION  ?= $(shell sed -n 's/^\#define TRIMHACK_VERSION "\([^"]*\)".*/\1/p' src/version.h)
-NHV      ?= 3
+NHV      ?= 5
 NHURL    := https://github.com/NetHack/NetHack.git
 ifeq ($(NHV),5)
-V        := 5
+V        :=
 NHTAG    := NetHack-5.0.0_Released
 NHPATCH  := patches/nethack-5.0.0-trimui.patch
 NH       := build/nethack5
 else
-V        :=
+V        := -nh3
 NHTAG    := NetHack-3.6.7_Released
 NHPATCH  := patches/nethack-3.6.7-trimui.patch
 NH       := build/nethack
 endif
+# the Fendeep tiles for this NetHack's tile list
+FENDEEP_BMP := build/fendeep-nh$(NHV).bmp
 ZIG      ?= $(shell command -v zig 2>/dev/null || echo python3 -m ziglang)
 ZTARGET  := aarch64-linux-gnu.2.28
 CPU      := cortex_a53
@@ -98,8 +102,8 @@ CWARN    := -w
 CFLAGS   ?= -O2
 GCFLAGS  := $(CFLAGS) -std=gnu11 $(CWARN) $(INCS) $(NHDEFS)
 
-DESK_OBJ := $(addprefix build/obj-desktop$(V)/,$(notdir $(GAMESRC:.c=.o)))
-DEV_OBJ  := $(addprefix build/obj-device$(V)/,$(notdir $(GAMESRC:.c=.o)))
+DESK_OBJ := $(addprefix build/obj-desktop-nh$(NHV)/,$(notdir $(GAMESRC:.c=.o)))
+DEV_OBJ  := $(addprefix build/obj-device-nh$(NHV)/,$(notdir $(GAMESRC:.c=.o)))
 DESK_LUA := $(addprefix build/lua-desktop/,$(LUACSRC:.c=.o))
 DEV_LUA  := $(addprefix build/lua-device/,$(LUACSRC:.c=.o))
 # Lua's sources arrive with the NetHack clone
@@ -164,7 +168,7 @@ update-test: build/trimhack_update
 	sh tools/update_test.sh
 
 # the update from inside the game: the slot screen's offer, and START > Check for updates
-update-game-test: desktop build/fendeep.bmp
+update-game-test: desktop $(FENDEEP_BMP)
 	sh tools/update_game_test.sh
 
 # the objects depend on the version they were built as
@@ -172,7 +176,7 @@ build/version.stamp: FORCE
 	@mkdir -p build
 	@echo '$(VERSION)' | cmp -s - $@ || echo '$(VERSION)' > $@
 FORCE:
-build/obj-desktop$(V)/wintrimui.o build/obj-device$(V)/wintrimui.o: build/version.stamp
+build/obj-desktop-nh$(NHV)/wintrimui.o build/obj-device-nh$(NHV)/wintrimui.o: build/version.stamp
 
 # ---------------------------------------------------------------- NetHack source
 $(NH)/.patched: $(NHPATCH)
@@ -233,7 +237,7 @@ $(GAMESRC): | $(NH)/.hostdata
 # ---------------------------------------------------------------- desktop build
 desktop: build/desktop$(V)/$(APP)
 
-build/obj-desktop$(V)/%.o: %.c $(NH)/.hostdata $(wildcard src/*.h) $(MBED_SRC) | build/obj-desktop$(V)
+build/obj-desktop-nh$(NHV)/%.o: %.c $(NH)/.hostdata $(wildcard src/*.h) $(MBED_SRC) | build/obj-desktop-nh$(NHV)
 	$(CC) $(GCFLAGS) $(SDL_DESK) -c -o $@ $<
 
 $(DESK_LUA): build/lua-desktop/%.o: $(NH)/submodules/lua/%.c | build/lua-desktop
@@ -259,7 +263,7 @@ gamedir-desktop: $(NH)/.hostdata
 # ---------------------------------------------------------------- device build (zig)
 device: build/device$(V)/$(APP)
 
-build/obj-device$(V)/%.o: %.c $(NH)/.hostdata $(wildcard src/*.h) $(MBED_SRC) | build/obj-device$(V)
+build/obj-device-nh$(NHV)/%.o: %.c $(NH)/.hostdata $(wildcard src/*.h) $(MBED_SRC) | build/obj-device-nh$(NHV)
 	$(DEV_CC) $(GCFLAGS) -DTRIMHACK_DEVICE -I$(SDL_INC) -c -o $@ $<
 
 $(DEV_LUA): build/lua-device/%.o: $(NH)/submodules/lua/%.c | build/lua-device
@@ -275,7 +279,7 @@ build/device$(V)/$(APP): $(DEV_OBJ) $(DEV_LUA) build/zig/libmbedtls.a build/sdl2
 	$(DEV_CC) -o $@ $(DEV_OBJ) $(DEV_LUA) build/zig/libmbedtls.a build/sdl2/libSDL2-2.0.so.0 -lm -lpthread \
 		-Wl,--allow-shlib-undefined -s
 
-build/obj-desktop$(V) build/obj-device$(V) build/desktop$(V) build/device$(V) build/lua-desktop build/lua-device:
+build/obj-desktop-nh$(NHV) build/obj-device-nh$(NHV) build/desktop$(V) build/device$(V) build/lua-desktop build/lua-device:
 	mkdir -p $@
 
 # ---------------------------------------------------------------- game folder
@@ -285,19 +289,18 @@ DUMPDEFS := -DTRIMHACK_NH5
 else
 DUMPDEFS := -DNOTPARMDECL -DDLB -DTRIMUI_GRAPHICS -DNOTTYGRAPHICS
 endif
-build/dumpdata$(V): tools/tileset/dumpdata.c $(NH)/.hostdata
+build/dumpdata-nh$(NHV): tools/tileset/dumpdata.c $(NH)/.hostdata
 	$(CC) -O -std=gnu11 -w -I$(NH)/include $(DUMPDEFS) -o $@ $< $(NH)/src/monst.o $(NH)/src/objects.o
 
-build/tiledata$(V).txt: build/dumpdata$(V)
-	build/dumpdata$(V) > $@
+build/tiledata-nh$(NHV).txt: build/dumpdata-nh$(NHV)
+	build/dumpdata-nh$(NHV) > $@
 
-build/fendeep$(V).bmp: build/tiledata$(V).txt $(wildcard tools/tileset/*.py)
-	cd tools/tileset && python3 fendeep.py ../../$(NH) ../../build/tiledata$(V).txt ../../$@ ../../build/fendeep$(V)-sheet.png
+build/fendeep-nh$(NHV).bmp: build/tiledata-nh$(NHV).txt $(wildcard tools/tileset/*.py)
+	cd tools/tileset && python3 fendeep.py ../../$(NH) ../../build/tiledata-nh$(NHV).txt ../../$@ ../../build/fendeep-nh$(NHV)-sheet.png
 
-fendeep: build/fendeep$(V).bmp
+fendeep: build/fendeep-nh$(NHV).bmp
 
 # DEST gets the game's read-only files (data, config, font, tiles, sounds, ambience)
-FENDEEP_BMP := build/fendeep$(V).bmp
 gamefiles: $(FENDEEP_BMP)
 	@test -n "$(DEST)" || (echo "usage: make gamefiles DEST=dir" && exit 1)
 	mkdir -p $(DEST)/sounds $(DEST)/ambience

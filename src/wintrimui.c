@@ -49,6 +49,14 @@ typedef struct {
     unsigned special;
 } Cell;
 static Cell mapc[COLNO][ROWNO];
+/* fade to dark: each square's brightness (FADE_LIT in sight), easing towards
+ * its target; fade_moving while any square is still on its way */
+#define FADE_LIT 255
+#define FADE_DARK 100
+#define FADE_MS 260
+static unsigned char fade_lvl[COLNO][ROWNO];
+static boolean fade_moving, fade_snap = TRUE;
+static Uint32 fade_at;
 static int curs_x = 1, curs_y = 0;
 static int cam_x = 1, cam_y = 0;
 /* right stick panning (cells off the camera), and the whole-level overview */
@@ -398,9 +406,37 @@ static void follow_camera(int cols, int rows)
     }
 }
 
+/* is this square's picture what is there now? (else it is remembered) */
+static boolean fade_seen(int x, int y, const Cell *c)
+{
+    if (x == u.ux && y == u.uy)
+        return TRUE;
+    /* sensed monsters (telepathy, warning, detection) stay bright */
+    if (glyph_is_monster(c->glyph) || glyph_is_warning(c->glyph) || glyph_is_invisible(c->glyph))
+        return TRUE;
+    return NH_viz_array && NH_viz_array[y] && cansee(x, y);
+}
+
+/* darkens a drawn square by how far it has faded */
+static void fade_cell(int x, int y, const Cell *c, int px, int py, int cw, int ch, int step)
+{
+    int target = (!tui_cfg.fade || fade_seen(x, y, c)) ? FADE_LIT : FADE_DARK, l = fade_lvl[x][y];
+    if (l == 0)
+        l = target; /* never drawn: no fade in from nothing */
+    else if (l < target)
+        l = l + step > target ? target : l + step;
+    else if (l > target)
+        l = l - step < target ? target : l - step;
+    fade_lvl[x][y] = (unsigned char) l;
+    if (l != target)
+        fade_moving = TRUE;
+    if (l < FADE_LIT)
+        tui_blend(px, py, cw, ch, 0, FADE_LIT - l);
+}
+
 static void draw_map(void)
 {
-    int cw, ch, ay = msg_h(), ah = tui_H - msg_h() - st_h(), cols, rows, ox, oy, x, y, size;
+    int cw, ch, ay = msg_h(), ah = tui_H - msg_h() - st_h(), cols, rows, ox, oy, x, y, size, fade_step;
     boolean tl = tiles_on();
 
     cell_size(&cw, &ch);
@@ -434,6 +470,15 @@ static void draw_map(void)
     ox = (tui_W - cols * cw) / 2;
     oy = ay + (ah - rows * ch) / 2;
     size = tui_size_for_cell(cw, ch);
+    {
+        Uint32 now = SDL_GetTicks();
+        fade_step = fade_snap ? FADE_LIT : (int) ((now - fade_at) * (FADE_LIT - FADE_DARK) / FADE_MS);
+        if (fade_step < 1)
+            fade_step = 1;
+        fade_at = now;
+        fade_snap = FALSE;
+        fade_moving = FALSE;
+    }
     for (y = 0; y < rows; y++)
         for (x = 0; x < cols; x++) {
             int mx = cam_x + x, my = cam_y + y, px = ox + x * cw, py = oy + y * ch, segs;
@@ -460,6 +505,7 @@ static void draw_map(void)
                 }
                 if (c->special & MG_DETECT)
                     tui_frame(px, py, cw, ch, TUI_RGB(255, 80, 80), 1);
+                fade_cell(mx, my, c, px, py, cw, ch, fade_step);
                 continue;
             }
             fg = tui_palette[c->color & 15];
@@ -478,6 +524,7 @@ static void draw_map(void)
                           (unsigned char) c->ch, fg);
             if (c->special & MG_OBJPILE)
                 tui_fill(px + cw - 4, py + 2, 3, 3, fg);
+            fade_cell(mx, my, c, px, py, cw, ch, fade_step);
         }
     if (show_cursor && isok(curs_x, curs_y)) {
         int px = ox + (curs_x - cam_x) * cw, py = oy + (curs_y - cam_y) * ch;
@@ -898,6 +945,9 @@ static void trimui_clear_nhwindow(winid win)
         for (x = 0; x < COLNO; x++)
             for (y = 0; y < ROWNO; y++)
                 mapc[x][y].glyph = cmap_to_glyph(S_stone), mapc[x][y].ch = ' ', mapc[x][y].special = 0;
+        /* a new level (or a full redraw): squares start at their brightness */
+        memset(fade_lvl, 0, sizeof fade_lvl);
+        fade_snap = TRUE;
         break;
     }
     case NHW_MESSAGE:
@@ -1502,6 +1552,9 @@ static int run_cmd(const TuiCmd *c)
         else if (!strcmp(c->keys, "!overview")) {
             overview = !overview;
             pan_x = pan_y = 0;
+        } else if (!strcmp(c->keys, "!fade")) {
+            tui_cfg.fade = !tui_cfg.fade;
+            tui_cfg_save();
         } else if (!strcmp(c->keys, "!walls")) {
             tui_cfg.boxwalls = !tui_cfg.boxwalls;
             tui_cfg_save();
@@ -1907,11 +1960,11 @@ static int game_menu(void)
 {
     static const char *const labels[] = {
         "Resume", "Character", "Save and exit", "Controls and buttons", "Map zoom in", "Map zoom out",
-        "Map style", "Line-drawn walls (text)", "Sound volumes", "Message log", "NetHack options",
+        "Map style", "Line-drawn walls (text)", "Fade to dark", "Sound volumes", "Message log", "NetHack options",
         "NetHack help", "Check for updates", "Quit game (no save)",
     };
     static const char *const ids[] = {
-        "", "character", "save", "controls", "zoom", "zoomout", "tiles", "walls", "sound", "msglog", "options", "help", "update", "quit",
+        "", "character", "save", "controls", "zoom", "zoomout", "tiles", "walls", "fade", "sound", "msglog", "options", "help", "update", "quit",
     };
     TuiItem items[16];
     TuiList L;
@@ -1925,6 +1978,7 @@ static int game_menu(void)
     }
     items[6].right = tilesets[tiles_on() ? tui_cfg.tiles : 0].name;
     items[7].right = tui_cfg.boxwalls ? "on" : "off";
+    items[8].right = tui_cfg.fade ? "on" : "off";
     {
         static char ver[48];
         const UpdateStatus *u = update_status();
@@ -1932,7 +1986,7 @@ static int game_menu(void)
             snprintf(ver, sizeof ver, "v%s is out", u->latest);
         else
             snprintf(ver, sizeof ver, "v%s", TRIMHACK_VERSION);
-        items[12].right = ver;
+        items[13].right = ver;
     }
     memset(&L, 0, sizeof L);
     snprintf(title, sizeof title, "Trimhack %s - slot %d", TRIMHACK_VERSION, trimui_slot);
@@ -2033,7 +2087,7 @@ static int get_key(void)
         if (trimui_in_getpos)
             tui_hintbar("Move: d-pad   A: pick   B: cancel   L1/R1: monsters/objects   L2/R2: < >   X: more");
         tui_present();
-        if (!tui_wait(&ev, -1))
+        if (!tui_wait(&ev, fade_moving ? 16 : -1))
             continue;
         tui_toast_text[0] = 0;
         switch (ev.type) {
@@ -2640,8 +2694,17 @@ int trimui_slot = 1;
 
 typedef struct {
     boolean used;
-    char name[PL_NSIZ], desc[BUFSZ];
+    boolean old; /* saved by another NetHack version: it can't be loaded */
+    char name[PL_NSIZ], desc[BUFSZ], nhver[16];
 } SlotInfo;
+
+/* the NetHack version this game is, as slot infos record it */
+static const char *nh_version_str(void)
+{
+    static char v[16];
+    snprintf(v, sizeof v, "%d.%d.%d", VERSION_MAJOR, VERSION_MINOR, PATCHLEVEL);
+    return v;
+}
 
 static boolean slot_saved(int n)
 {
@@ -2661,6 +2724,7 @@ static void slot_read(int n, SlotInfo *si)
     if (!si->used)
         return;
     snprintf(si->name, sizeof si->name, "Hero");
+    snprintf(si->nhver, sizeof si->nhver, "3.6.7"); /* infos from before 5.0 don't say */
     snprintf(path, sizeof path, "save/slot%d.info", n);
     if ((f = fopen(path, "r")) != 0) {
         while (fgets(line, sizeof line, f)) {
@@ -2681,6 +2745,8 @@ static void slot_read(int n, SlotInfo *si)
                 snprintf(xl, sizeof xl, "%s", v);
             else if (!strcmp(line, "turn"))
                 snprintf(turn, sizeof turn, "%s", v);
+            else if (!strcmp(line, "nethack"))
+                snprintf(si->nhver, sizeof si->nhver, "%s", v);
         }
         fclose(f);
     }
@@ -2689,6 +2755,11 @@ static void slot_read(int n, SlotInfo *si)
                  turn);
     else
         snprintf(si->desc, sizeof si->desc, "%s", si->name);
+    si->old = strcmp(si->nhver, nh_version_str()) != 0;
+    if (si->old) {
+        size_t l = strlen(si->desc);
+        snprintf(si->desc + l, sizeof si->desc - l, " (NetHack %s)", si->nhver);
+    }
 }
 
 /* while playing: what the start screen shows for this slot */
@@ -2702,6 +2773,7 @@ static void slot_write_info(void)
     snprintf(path, sizeof path, "save/slot%d.info", trimui_slot);
     if (!(f = fopen(path, "w")))
         return;
+    fprintf(f, "nethack=%s\n", nh_version_str());
     fprintf(f, "name=%s\nrole=%s\nrace=%s\nxl=%d\nwhere=%s %d\nturn=%ld\n", NH_plname,
             (flags.female && NH_urole.name.f) ? NH_urole.name.f : NH_urole.name.m, NH_urace.adj, u.ulevel,
             In_endgame(&u.uz) ? "the Planes" : NH_dungeons[u.uz.dnum].dname, depth(&u.uz), NH_moves);
@@ -2764,7 +2836,7 @@ again:
         snprintf(texts[i], BUFSZ, "%s", si[i].used ? si[i].desc : "- empty: new game -");
         items[i].text = texts[i];
         items[i].right = labels[i];
-        items[i].color = si[i].used ? COL_TEXT : COL_DIM;
+        items[i].color = si[i].used && !si[i].old ? COL_TEXT : COL_DIM;
         items[i].selectable = 1;
     }
     exit_at = NSLOTS;
@@ -2810,6 +2882,18 @@ again:
         nh_terminate(EXIT_SUCCESS);
     }
     trimui_slot = r + 1;
+    if (si[r].used && si[r].old) {
+        /* a save from another NetHack version (3.6.7 under 5.0): it can't be
+         * loaded, so the slot can only start again */
+        static const char *const ny[] = {"New game", "Back"};
+        char q[BUFSZ];
+        snprintf(q, sizeof q, "%s was saved by NetHack %s, which this NetHack %s can't load. "
+                 "Start a new game in slot %d?", si[r].name, si[r].nhver, nh_version_str(), r + 1);
+        if (tui_choice(q, ny, "yn", 2, 1) != 0)
+            goto again;
+        slot_delete(r + 1);
+        si[r].used = FALSE;
+    }
     if (si[r].used) { /* continue: NetHack restores save/slotN */
         snprintf(NH_plname, PL_NSIZ, "%s", si[r].name);
         return;
