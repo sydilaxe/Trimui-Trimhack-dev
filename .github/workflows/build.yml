@@ -109,23 +109,24 @@ jobs:
           mkdir -p build/shots
           cd build/desktop
           s=../shots
-          # slot 1, name (keyboard), pick for me, play, the intro; then the command popup, inventory, game menu
-          echo "A START A A A shot:$s/1-tiles X shot:$s/2-commands B Y shot:$s/3-inventory B START shot:$s/4-menu B" > ../play1.txt
+          # slot 1, name (keyboard), pick for me, play, the intro, no tutorial; then the command popup,
+          # inventory, game menu
+          echo "A START A A A wait:300 k:n wait:300 shot:$s/1-tiles X shot:$s/2-commands B Y shot:$s/3-inventory B START shot:$s/4-menu B" > ../play1.txt
           HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=../play1.raw \
             TRIMHACK_WINDOWED=1 TRIMHACK_SCRIPT=../play1.txt timeout 60 ./trimhack 2>&1 | tee ../play1.log
-          grep -q "^Trimhack $(make -s -C ../.. version) " ../play1.log
+          grep -q "^Trimhack $(make -s -C ../.. version) (NetHack 5.0.0)" ../play1.log
           grep -q "screen 1024x768" ../play1.log
           grep -q "sound through disk" ../play1.log
           grep -q "ambience 1$" ../play1.log   # the first level is a cave
           # the script ends as if MustardOS closed the game: it must have saved
-          test -f save/slot1 && grep -qx "name=Hero" save/slot1.info
-          # start again: slot 1 is listed, continue it, look around, overview, switch to Fendeep
-          echo "shot:$s/5-continue A A pan:W pan:W shot:$s/6-look R3 shot:$s/7-overview R3 START S S S S S A shot:$s/8-fendeep" > ../play2.txt
+          test -f save/slot1 && grep -qx "name=Hero" save/slot1.info && grep -qx "nethack=5.0.0" save/slot1.info
+          # start again: slot 1 is listed, continue it, look around, overview, switch to Fendeep, the character page
+          echo "shot:$s/5-continue A A pan:W pan:W shot:$s/6-look R3 shot:$s/7-overview R3 START S S S S S S A shot:$s/8-fendeep START S A shot:$s/10-character B" > ../play2.txt
           HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy TRIMHACK_WINDOWED=1 \
             TRIMHACK_SCRIPT=../play2.txt timeout 60 ./trimhack
           grep -q "^mapstyle=2" trimhack.cfg   # NetHack tiles -> Fendeep, remembered
           # a second hero in slot 2 (typed on the on-screen keyboard), then slot 2 deleted
-          echo "S A B B B B k:Z k:o k:e START A A A" > ../play4.txt
+          echo "S A B B B B k:Z k:o k:e START A A A wait:300 k:n wait:300" > ../play4.txt
           HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy TRIMHACK_WINDOWED=1 \
             TRIMHACK_SCRIPT=../play4.txt timeout 60 ./trimhack
           test -f save/slot1 && test -f save/slot2 && grep -qx "name=Zoe" save/slot2.info
@@ -133,7 +134,7 @@ jobs:
           HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy TRIMHACK_WINDOWED=1 \
             TRIMHACK_SCRIPT=../play5.txt timeout 60 ./trimhack
           test -f save/slot1 && test ! -f save/slot2
-          for n in 1-tiles 2-commands 3-inventory 4-menu 5-continue 6-look 7-overview 8-fendeep 9-slots; do test -s $s/$n.bmp; done
+          for n in 1-tiles 2-commands 3-inventory 4-menu 5-continue 6-look 7-overview 8-fendeep 9-slots 10-character; do test -s $s/$n.bmp; done
       - name: Self-update against a local fake GitHub (the updater, then from inside the game)
         run: |
           make update-test
@@ -142,7 +143,7 @@ jobs:
         run: |
           cd build/desktop
           rm -rf save && mkdir save
-          echo "A START A A A hold" > ../play3.txt
+          echo "A START A A A wait:300 k:n wait:300 hold" > ../play3.txt
           printf '#!/bin/sh\ntouch ../woke\n' > ../woke.sh
           HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy TRIMHACK_WINDOWED=1 \
             TRIMHACK_SCREEN_WAKE="$PWD/../woke.sh" TRIMHACK_SCRIPT=../play3.txt \
@@ -157,6 +158,46 @@ jobs:
         with:
           name: screenshots
           path: build/shots/
+
+  nethack3:
+    name: NetHack 3.6.7 build (NHV=3, desktop play + MustardOS package)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev && pip install ziglang==0.14.1 pillow
+      - run: make -j"$(nproc)" NHV=3 desktop
+      - name: A new game, a save, continuing it in Fendeep, a second slot
+        run: |
+          make NHV=3 gamedir DEST=build/desktop-nh3
+          mkdir -p build/shots-nh3
+          cd build/desktop-nh3
+          s=../shots-nh3
+          run() {
+            echo "$1" > ../play.txt
+            HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy TRIMHACK_WINDOWED=1 \
+              TRIMHACK_SCRIPT=../play.txt timeout 60 ./trimhack 2>&1 | tee ../play.log
+          }
+          run "A START A A A shot:$s/1-map Y shot:$s/2-inventory B"
+          grep -q "(NetHack 3.6.7)" ../play.log
+          test -f save/slot1 && grep -qx "name=Hero" save/slot1.info && grep -qx "nethack=3.6.7" save/slot1.info
+          run "shot:$s/3-continue A A START S S S S S S A shot:$s/4-fendeep START S A shot:$s/5-character B"
+          grep -q "Fendeep: " ../play.log
+          run "S A B B B B k:Z k:o k:e START A A A"
+          test -f save/slot1 && test -f save/slot2 && grep -qx "name=Zoe" save/slot2.info
+          for n in 1-map 2-inventory 3-continue 4-fendeep 5-character; do test -s $s/$n.bmp; done
+      - name: MustardOS package
+        run: |
+          make -j"$(nproc)" NHV=3 package
+          file build/device-nh3/trimhack | grep -q "ARM aarch64"
+          unzip -l build/Trimhack-mustardos.muxapp | grep -q "Trimhack/fendeep.bmp$"
+          mv build/Trimhack-mustardos.muxapp build/Trimhack-nethack3-mustardos.muxapp
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Trimhack-nethack3
+          path: |
+            build/Trimhack-nethack3-mustardos.muxapp
+            build/shots-nh3/
 
   release:
     name: Publish release

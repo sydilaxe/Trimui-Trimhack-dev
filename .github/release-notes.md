@@ -1,4 +1,4 @@
-Trimhack: NetHack 3.6.7 for the TrimUI Brick, Brick Hammer and Brick Pro running MustardOS, played
+Trimhack: NetHack 5.0 for the TrimUI Brick, Brick Hammer and Brick Pro running MustardOS, played
 with the buttons alone.
 
 **Install on MustardOS**
@@ -8,6 +8,11 @@ Copy `Trimhack-mustardos.muxapp` into the `ARCHIVE` folder of the first SD card,
 version keeps your saved games, scores, `.nethackrc` and button choices (`trimhack.cfg`). From this
 version on, Trimhack can also update itself over Wi-Fi.
 
+**NetHack 5.0**
+- Trimhack now runs NetHack 5.0.0 (it was 3.6.7): new monsters, items, levels and the tutorial.
+- Games saved by the 3.6.7 build can't be loaded by 5.0. Their slots show dimmed, marked with the
+  NetHack version, and picking one asks before starting a new game there.
+
 **Playing**
 - Tiles (NetHack's own set at 2×) or text with line-drawn walls; START → game menu to switch, zoom, save.
 - X: every command, in tabs. Highlight one and press L1, R1, L2, R2, F1 or F2 to put it on that button.
@@ -16,7 +21,12 @@ version on, Trimhack can also update itself over Wi-Fi.
 
 **Fendeep**
 - Trimhack's own painted tileset, a third map style next to NetHack's tiles and text (START → Map style;
-  remembered). Terrain, traps, effects and every object painted; monsters come in a later release.
+  remembered). Terrain, traps, effects, every object and every monster painted, the inventory and the
+  character page included.
+
+**Fade to dark**
+- What you remember but can't see right now is drawn darker, and squares fade smoothly as they leave
+  your sight. START → Fade to dark turns it off.
 
 **Updates over Wi-Fi**
 - Installed copies update themselves from here: the slot screen offers a newer release, or START →

@@ -25,9 +25,11 @@
 #include "hack.h"
 #include "dlb.h"
 #include "func_tab.h"
+#include "patchlevel.h"
+#include "nhcompat.h"
 
 extern int trimui_in_getpos; /* do_name.c (patched) */
-extern short glyph2tile[];   /* tile.c, made by tilemap */
+NH_TILEMAP_DECL; /* tile.c, made by tilemap */
 extern const char *status_fieldfmt[MAXBLSTATS];
 extern boolean status_activefields[MAXBLSTATS];
 
@@ -47,6 +49,14 @@ typedef struct {
     unsigned special;
 } Cell;
 static Cell mapc[COLNO][ROWNO];
+/* fade to dark: each square's brightness (FADE_LIT in sight), easing towards
+ * its target; fade_moving while any square is still on its way */
+#define FADE_LIT 255
+#define FADE_DARK 100
+#define FADE_MS 260
+static unsigned char fade_lvl[COLNO][ROWNO];
+static boolean fade_moving, fade_snap = TRUE;
+static Uint32 fade_at;
 static int curs_x = 1, curs_y = 0;
 static int cam_x = 1, cam_y = 0;
 /* right stick panning (cells off the camera), and the whole-level overview */
@@ -95,6 +105,7 @@ static const int tile_cells[] = {24, 32, 40, 48, 64};
 #define NTZOOM 5
 
 static void draw_scene_cursor(void);
+static int character_page(void);
 static void on_quit(void);
 static void slot_write_info(void);
 static void trimui_exit_nhwindows(const char *);
@@ -224,6 +235,25 @@ static void draw_tile_in(Tileset *ts, int t, int x, int y, int size)
     }
 }
 
+/* a menu line's picture: the tile on a dark square framed in the panel's
+ * colour; Fendeep's see-through things sit on its floor, as on the map */
+int tui_draw_icon(int glyph, int x, int y, int size)
+{
+    Tileset *ts = cur_tiles();
+    int t;
+    if (!ts || glyph < 0 || glyph >= MAX_GLYPH)
+        return 0;
+    t = NH_GLYPH2TILE(glyph);
+    if (t < 0 || t >= ts->n)
+        return 0;
+    tui_fill(x - 1, y - 1, size + 2, size + 2, COL_PANEL2);
+    tui_fill(x, y, size, size, COL_BG);
+    if (ts->keyed && !glyph_is_cmap(glyph))
+        draw_tile_in(ts, NH_GLYPH2TILE(cmap_to_glyph(S_room)), x, y, size);
+    draw_tile_in(ts, t, x, y, size);
+    return 1;
+}
+
 /* the next map style that can be shown */
 static void next_map_style(void)
 {
@@ -308,6 +338,7 @@ static void draw_wall(int x, int y, int cw, int ch, int segs, Uint32 c)
 }
 
 /* ------------------------------------------------------------------ context action */
+#define IS_STAIRS_HERE() (levl[u.ux][u.uy].typ == STAIRS || levl[u.ux][u.uy].typ == LADDER)
 static const char *context_action(char *key)
 {
     struct trap *t;
@@ -315,13 +346,11 @@ static const char *context_action(char *key)
         *key = 's';
         return "Search";
     }
-    if ((u.ux == xupstair && u.uy == yupstair) || (u.ux == xupladder && u.uy == yupladder)
-        || (u.ux == sstairs.sx && u.uy == sstairs.sy && sstairs.up)) {
+    if ((IS_STAIRS_HERE()) && levl[u.ux][u.uy].ladder == LA_UP) {
         *key = '<';
         return "Go up";
     }
-    if ((u.ux == xdnstair && u.uy == ydnstair) || (u.ux == xdnladder && u.uy == ydnladder)
-        || (u.ux == sstairs.sx && u.uy == sstairs.sy && !sstairs.up)) {
+    if ((IS_STAIRS_HERE()) && levl[u.ux][u.uy].ladder == LA_DOWN) {
         *key = '>';
         return "Go down";
     }
@@ -377,9 +406,37 @@ static void follow_camera(int cols, int rows)
     }
 }
 
+/* is this square's picture what is there now? (else it is remembered) */
+static boolean fade_seen(int x, int y, const Cell *c)
+{
+    if (x == u.ux && y == u.uy)
+        return TRUE;
+    /* sensed monsters (telepathy, warning, detection) stay bright */
+    if (glyph_is_monster(c->glyph) || glyph_is_warning(c->glyph) || glyph_is_invisible(c->glyph))
+        return TRUE;
+    return NH_viz_array && NH_viz_array[y] && cansee(x, y);
+}
+
+/* darkens a drawn square by how far it has faded */
+static void fade_cell(int x, int y, const Cell *c, int px, int py, int cw, int ch, int step)
+{
+    int target = (!tui_cfg.fade || fade_seen(x, y, c)) ? FADE_LIT : FADE_DARK, l = fade_lvl[x][y];
+    if (l == 0)
+        l = target; /* never drawn: no fade in from nothing */
+    else if (l < target)
+        l = l + step > target ? target : l + step;
+    else if (l > target)
+        l = l - step < target ? target : l - step;
+    fade_lvl[x][y] = (unsigned char) l;
+    if (l != target)
+        fade_moving = TRUE;
+    if (l < FADE_LIT)
+        tui_blend(px, py, cw, ch, 0, FADE_LIT - l);
+}
+
 static void draw_map(void)
 {
-    int cw, ch, ay = msg_h(), ah = tui_H - msg_h() - st_h(), cols, rows, ox, oy, x, y, size;
+    int cw, ch, ay = msg_h(), ah = tui_H - msg_h() - st_h(), cols, rows, ox, oy, x, y, size, fade_step;
     boolean tl = tiles_on();
 
     cell_size(&cw, &ch);
@@ -413,6 +470,15 @@ static void draw_map(void)
     ox = (tui_W - cols * cw) / 2;
     oy = ay + (ah - rows * ch) / 2;
     size = tui_size_for_cell(cw, ch);
+    {
+        Uint32 now = SDL_GetTicks();
+        fade_step = fade_snap ? FADE_LIT : (int) ((now - fade_at) * (FADE_LIT - FADE_DARK) / FADE_MS);
+        if (fade_step < 1)
+            fade_step = 1;
+        fade_at = now;
+        fade_snap = FALSE;
+        fade_moving = FALSE;
+    }
     for (y = 0; y < rows; y++)
         for (x = 0; x < cols; x++) {
             int mx = cam_x + x, my = cam_y + y, px = ox + x * cw, py = oy + y * ch, segs;
@@ -431,14 +497,15 @@ static void draw_map(void)
                     if (bk == NO_GLYPH || bk == c->glyph || !glyph_is_cmap(bk))
                         bk = cmap_to_glyph(S_darkroom);
                     if (bk != c->glyph)
-                        draw_tile_in(ts, glyph2tile[bk], px, py, cw);
+                        draw_tile_in(ts, NH_GLYPH2TILE(bk), px, py, cw);
                 }
-                draw_tile_in(ts, glyph2tile[c->glyph], px, py, cw);
+                draw_tile_in(ts, NH_GLYPH2TILE(c->glyph), px, py, cw);
                 if (c->special & MG_PET) {
                     tui_fill(px + cw - cw / 4, py + 2, cw / 5, cw / 5, TUI_RGB(255, 80, 120));
                 }
                 if (c->special & MG_DETECT)
                     tui_frame(px, py, cw, ch, TUI_RGB(255, 80, 80), 1);
+                fade_cell(mx, my, c, px, py, cw, ch, fade_step);
                 continue;
             }
             fg = tui_palette[c->color & 15];
@@ -457,6 +524,7 @@ static void draw_map(void)
                           (unsigned char) c->ch, fg);
             if (c->special & MG_OBJPILE)
                 tui_fill(px + cw - 4, py + 2, 3, 3, fg);
+            fade_cell(mx, my, c, px, py, cw, ch, fade_step);
         }
     if (show_cursor && isok(curs_x, curs_y)) {
         int px = ox + (curs_x - cam_x) * cw, py = oy + (curs_y - cam_y) * ch;
@@ -483,7 +551,7 @@ typedef struct {
     Uint32 color;
 } Tok;
 
-static Uint32 nh_color(int c)
+static Uint32 tui_nhcolor(int c)
 {
     return (c >= 0 && c < 16 && c != NO_COLOR) ? tui_palette[c] : COL_TEXT;
 }
@@ -512,7 +580,7 @@ static int status_line_tokens(int line, Tok *t)
                              : st_hp_pct <= 33 ? tui_palette[CLR_RED]
                              : st_hp_pct <= 66 ? tui_palette[CLR_YELLOW] : tui_palette[CLR_GREEN];
             else
-                t[n].color = nh_color(st_color[k]);
+                t[n].color = tui_nhcolor(st_color[k]);
             if (k == BL_HP && st_hp_pct <= 15)
                 t[n].color = TUI_RGB(255, 60, 60);
             n++;
@@ -523,14 +591,14 @@ static int status_line_tokens(int line, Tok *t)
         } else
             snprintf(t[n].text, BUFSZ, "%s", st_val[k]);
         t[n].color = (k == BL_HUNGER || k == BL_CAP) && (st_color[k] >= 16 || st_color[k] == NO_COLOR) ? tui_palette[CLR_YELLOW]
-                                                                                : nh_color(st_color[k]);
+                                                                                : tui_nhcolor(st_color[k]);
         n++;
     }
     if (line) {
         for (i = 0; i < BL_MASK_BITS; i++)
             if (st_cond & (1L << i)) {
                 snprintf(t[n].text, BUFSZ, "%s", cond_names[i]);
-                t[n].color = st_condcolor[i] != NO_COLOR ? nh_color((int) st_condcolor[i])
+                t[n].color = st_condcolor[i] != NO_COLOR ? tui_nhcolor((int) st_condcolor[i])
                              : i < 5 ? TUI_RGB(255, 70, 70) : tui_palette[CLR_ORANGE];
                 n++;
             }
@@ -782,10 +850,10 @@ static void game_sounds(void)
         tui_ambience(AMB_NONE);
         return;
     }
-    for (o = invent; o; o = o->nobj)
+    for (o = NH_invent; o; o = o->nobj)
         if (o->oclass != COIN_CLASS)
             items += o->quan;
-    gold = money_cnt(invent);
+    gold = money_cnt(NH_invent);
     led = ledger_no(&u.uz);
     if (snap.valid) {
         if (led != snap.ledger)
@@ -801,9 +869,9 @@ static void game_sounds(void)
     }
     {
         static long info_at = -1000;
-        if (!snap.valid || led != snap.ledger || u.ulevel != snap.ulevel || moves - info_at >= 100) {
+        if (!snap.valid || led != snap.ledger || u.ulevel != snap.ulevel || NH_moves - info_at >= 100) {
             slot_write_info();
-            info_at = moves;
+            info_at = NH_moves;
         }
     }
     snap.valid = TRUE;
@@ -877,6 +945,9 @@ static void trimui_clear_nhwindow(winid win)
         for (x = 0; x < COLNO; x++)
             for (y = 0; y < ROWNO; y++)
                 mapc[x][y].glyph = cmap_to_glyph(S_stone), mapc[x][y].ch = ' ', mapc[x][y].special = 0;
+        /* a new level (or a full redraw): squares start at their brightness */
+        memset(fade_lvl, 0, sizeof fade_lvl);
+        fade_snap = TRUE;
         break;
     }
     case NHW_MESSAGE:
@@ -906,7 +977,7 @@ static void show_text_window(TWin *w)
     free(lines);
 }
 
-static void trimui_display_nhwindow(winid win, BOOLEAN_P blocking)
+static void trimui_display_nhwindow(winid win, NH_BOOL_P blocking)
 {
     if (win < 0 || win >= MAXWIN || !wins[win].used)
         return;
@@ -970,7 +1041,7 @@ static void trimui_putstr(winid win, int attr, const char *str)
     }
 }
 
-static void trimui_display_file(const char *fname, BOOLEAN_P complain)
+static void trimui_display_file(const char *fname, NH_BOOL_P complain)
 {
     dlb *f = dlb_fopen(fname, "r");
     char line[BUFSZ];
@@ -1003,17 +1074,26 @@ static void trimui_display_file(const char *fname, BOOLEAN_P complain)
 }
 
 /* ------------------------------------------------------------------ menus */
-static void trimui_start_menu(winid win)
+static void trimui_start_menu(winid win NH5_ARG(unsigned long mbehavior))
 {
+    NH5_ONLY((void) mbehavior;)
     if (win < 0 || win >= MAXWIN)
         return;
     win_clear_items(&wins[win]);
     wins[win].is_menu = 1;
 }
 
-static void trimui_add_menu(winid win, int glyph, const anything *id, CHAR_P ch, CHAR_P gch, int attr,
-                            const char *str, BOOLEAN_P preselected)
+#ifdef TRIMHACK_NH5
+static void trimui_add_menu(winid win, const glyph_info *ginfo, const anything *id, char ch, char gch, int attr,
+                            int clr, const char *str, unsigned int itemflags)
 {
+    int glyph = ginfo ? ginfo->glyph : NO_GLYPH;
+    boolean preselected = (itemflags & MENU_ITEMFLAGS_SELECTED) != 0;
+#else
+static void trimui_add_menu(winid win, int glyph, const anything *id, NH_CHAR_P ch, NH_CHAR_P gch, int attr,
+                            const char *str, NH_BOOL_P preselected)
+{
+#endif
     TWin *w;
     TuiItem *it;
     int color = NO_COLOR, mattr = attr;
@@ -1028,14 +1108,23 @@ static void trimui_add_menu(winid win, int glyph, const anything *id, CHAR_P ch,
     it->selected = preselected;
     it->count = -1;
     it->header = !it->selectable && (attr & (ATR_BOLD | ATR_INVERSE | ATR_ULINE));
-    if (it->selectable && iflags.use_menu_color && get_menu_coloring(str, &color, &mattr))
-        it->color = nh_color(color);
+#ifdef TRIMHACK_NH5
+    /* 5.0's add_menu has applied the menucolors already */
+    if (it->selectable && clr != NO_COLOR)
+        it->color = tui_nhcolor(clr);
+    (void) color;
+    (void) mattr;
+#else
+    if (it->selectable && iflags.use_menu_color && nh_menu_coloring(str, &color, &mattr))
+        it->color = tui_nhcolor(color);
+#endif
     if (glyph != NO_GLYPH && it->selectable) {
         int och, oc;
         unsigned os;
-        (void) mapglyph(glyph, &och, &oc, &os, 0, 0, 0);
+        nh_mapglyph(glyph, &och, &oc, &os, 0, 0);
         it->sym = och;
-        it->symcolor = nh_color(oc);
+        it->symcolor = tui_nhcolor(oc);
+        it->glyph = glyph + 1;
     }
     (void) gch;
 }
@@ -1064,7 +1153,7 @@ static void assign_letters(TWin *w)
 static struct obj *obj_by_letter(int c)
 {
     struct obj *o;
-    for (o = invent; o; o = o->nobj)
+    for (o = NH_invent; o; o = o->nobj)
         if (o->invlet == c)
             return o;
     return 0;
@@ -1122,19 +1211,15 @@ static int item_actions(struct obj *o, Act *a)
     return n;
 }
 
-static int inv_custom(TuiList *L, const Tev *ev)
+/* what to do with an item, as a popup; 1 when its keys are queued */
+static int item_action_popup(struct obj *o, const char *name)
 {
-    struct obj *o;
     Act acts[16];
     TuiItem items[16];
     TuiList P;
     int n, i, r;
     char title[BUFSZ];
 
-    if (ev->type != TEV_BTN || ev->btn != BI_A || !L->n)
-        return TL_NO;
-    if (!L->items[L->cursor].selectable || !(o = obj_by_letter(L->items[L->cursor].accel)))
-        return TL_HANDLED;
     n = item_actions(o, acts);
     memset(items, 0, sizeof items);
     for (i = 0; i < n; i++) {
@@ -1142,7 +1227,7 @@ static int inv_custom(TuiList *L, const Tev *ev)
         items[i].selectable = 1;
     }
     memset(&P, 0, sizeof P);
-    snprintf(title, sizeof title, "%c - %s", o->invlet, L->items[L->cursor].text);
+    snprintf(title, sizeof title, "%c - %s", o->invlet, name);
     P.title = title;
     P.items = items;
     P.n = n;
@@ -1151,10 +1236,23 @@ static int inv_custom(TuiList *L, const Tev *ev)
     r = tui_list_run(&P);
     tui_input_flush();
     if (r < 0)
-        return TL_HANDLED;
+        return 0;
     kq_clear();
     send_keys(acts[r].keys);
     kq_push(o->invlet);
+    return 1;
+}
+
+static int inv_custom(TuiList *L, const Tev *ev)
+{
+    struct obj *o;
+
+    if (ev->type != TEV_BTN || ev->btn != BI_A || !L->n)
+        return TL_NO;
+    if (!L->items[L->cursor].selectable || !(o = obj_by_letter(L->items[L->cursor].accel)))
+        return TL_HANDLED;
+    if (!item_action_popup(o, L->items[L->cursor].text))
+        return TL_HANDLED;
     L->result = 0;
     return TL_EXIT;
 }
@@ -1454,6 +1552,9 @@ static int run_cmd(const TuiCmd *c)
         else if (!strcmp(c->keys, "!overview")) {
             overview = !overview;
             pan_x = pan_y = 0;
+        } else if (!strcmp(c->keys, "!fade")) {
+            tui_cfg.fade = !tui_cfg.fade;
+            tui_cfg_save();
         } else if (!strcmp(c->keys, "!walls")) {
             tui_cfg.boxwalls = !tui_cfg.boxwalls;
             tui_cfg_save();
@@ -1462,6 +1563,8 @@ static int run_cmd(const TuiCmd *c)
             controls_help();
         else if (!strcmp(c->keys, "!sound"))
             sound_menu();
+        else if (!strcmp(c->keys, "!character"))
+            return character_page();
         else if (!strcmp(c->keys, "!update")) {
             update_menu();
             return kq_h != kq_t; /* the save keys, after an update */
@@ -1470,6 +1573,311 @@ static int run_cmd(const TuiCmd *c)
     }
     send_keys(c->keys);
     return 1;
+}
+
+
+/* ------------------------------------------------------------------ character page */
+/* Who the hero is, how they are, and what they wear, on one screen.
+ * Up/Down move along the worn things, A offers what to do with one,
+ * X shows NetHack's attributes (^X), Y the conduct, B closes. */
+typedef struct {
+    const char *slot;
+    struct obj *o;
+} Worn;
+
+static int worn_list(Worn *w)
+{
+    int n = 0;
+#define WORN(label, obj) (w[n].slot = (label), w[n].o = (obj), n++)
+    WORN("Weapon", uwep);
+    WORN(u.twoweap ? "2nd weapon" : "Alternate", uswapwep);
+    WORN("Quiver", uquiver);
+    WORN("Shield", uarms);
+    WORN("Body armor", uarm);
+    WORN("Cloak", uarmc);
+    WORN("Shirt", uarmu);
+    WORN("Helmet", uarmh);
+    WORN("Gloves", uarmg);
+    WORN("Boots", uarmf);
+    WORN("Amulet", uamul);
+    WORN("Left ring", uleft);
+    WORN("Right ring", uright);
+    WORN("Eyes", ublindf);
+#undef WORN
+    return n;
+}
+
+static void str_text(char *buf, size_t sz)
+{
+    int st = ACURR(A_STR);
+    if (st > 18 && st <= STR18(100)) {
+        if (st == STR18(100))
+            snprintf(buf, sz, "18/**");
+        else
+            snprintf(buf, sz, "18/%02d", st - 18);
+    } else
+        snprintf(buf, sz, "%d", st > 18 ? st - 100 : st);
+}
+
+/* "(being worn)" and the like say what the slot already says */
+static void worn_trim(char *buf)
+{
+    static const char *const say[] = {"(being worn)", "(weapon in hand)", "(weapons in hands)",
+                                      "(wielded)", "(at the ready)", "(in quiver)", "(in quiver pouch)",
+                                      "(alternate weapon; not wielded)", "(wielded in other hand)",
+                                      "(on left hand)", "(on right hand)", NULL};
+    int i;
+    size_t n = strlen(buf);
+    for (i = 0; say[i]; i++) {
+        size_t k = strlen(say[i]);
+        if (n > k && !strcmp(buf + n - k, say[i]) && buf[n - k - 1] == ' ') {
+            buf[n - k - 1] = 0;
+            return;
+        }
+    }
+}
+
+/* a labelled bar: label, "now(max)" and the fill */
+static void char_bar(int x, int y, int w, const char *label, long now, long max, Uint32 col)
+{
+    char num[48];
+    int bh = 14, fw;
+    snprintf(num, sizeof num, "%ld(%ld)", now, max);
+    tui_text(x, y, UI_SIZE_HINT, label, COL_DIM);
+    tui_text(x + w - tui_text_w(UI_SIZE_HINT, num), y, UI_SIZE_HINT, num, COL_TEXT);
+    y += tui_line(UI_SIZE_HINT) + 2;
+    tui_fill(x, y, w, bh, COL_PANEL2);
+    fw = max > 0 ? (int) ((long) (w - 4) * (now < 0 ? 0 : now > max ? max : now) / max) : 0;
+    tui_fill(x + 2, y + 2, fw, bh - 4, col);
+}
+
+static void char_draw(int cursor)
+{
+    Worn worn[16];
+    int nw = worn_list(worn), i, x0 = 16, y0 = 12, W = tui_W - 32, H = tui_H - 24;
+    int lx = x0 + 24, lw = W * 2 / 5, rx = x0 + lw + 44, rw = x0 + W - 24 - rx;
+    int y, line = tui_line(UI_SIZE_MENU), small = tui_line(UI_SIZE_HINT), port = 88, body;
+    char buf[BUFSZ], buf2[BUFSZ];
+    const char *role = flags.female && NH_urole.name.f ? NH_urole.name.f : NH_urole.name.m;
+    int hp = Upolyd ? u.mh : u.uhp, hpmax = Upolyd ? u.mhmax : u.uhpmax;
+
+    tui_draw_scene();
+    tui_panel(x0, y0, W, H);
+
+    /* portrait and name */
+    y = y0 + 16;
+    tui_fill(lx - 2, y - 2, port + 4, port + 4, COL_BORDER);
+    tui_fill(lx, y, port, port, COL_BG);
+    if (!tui_draw_icon(hero_glyph, lx, y, port))
+        tui_glyph(lx + (port - tui_advance(72)) / 2, y + (port - 72) / 2, 72, '@', COL_TEXT);
+    {
+        int tx = lx + port + 20, tw = x0 + W - 24 - tx;
+        snprintf(buf, sizeof buf, "%s the %s", NH_plname, rank_of(u.ulevel, Role_switch, flags.female));
+        tui_text_clip(tx, y + 2, UI_SIZE_TITLE, buf, COL_TITLE, tw);
+        snprintf(buf, sizeof buf, "Level %d %s %s %s", u.ulevel, genders[flags.female].adj, NH_urace.adj, role);
+        tui_text_clip(tx, y + 2 + tui_line(UI_SIZE_TITLE) + 4, UI_SIZE_HINT, buf, COL_TEXT, tw);
+        snprintf(buf, sizeof buf, "%s, serving %s", aligns[1 - u.ualign.type].adj, u_gname());
+        buf[0] = highc(buf[0]);
+        tui_text_clip(tx, y + 2 + tui_line(UI_SIZE_TITLE) + 4 + small, UI_SIZE_HINT, buf, COL_DIM, tw);
+        if (Upolyd) {
+            snprintf(buf, sizeof buf, "Now a %s", NH_MNAME(&mons[u.umonnum]));
+            tui_text_clip(tx, y + 2 + tui_line(UI_SIZE_TITLE) + 4 + 2 * small, UI_SIZE_HINT, buf, COL_ACCENT, tw);
+        }
+    }
+    y += port + 16;
+    tui_fill(x0 + 2, y, W - 4, 1, COL_PANEL2);
+    y += 14;
+    body = y;
+
+    /* bars */
+    {
+        Uint32 hc = hp * 100 <= hpmax * 15 ? COL_WARN
+                    : hp * 100 <= hpmax * 50 ? TUI_RGB(240, 200, 60) : TUI_RGB(90, 200, 90);
+        long lo = u.ulevel > 1 ? newuexp(u.ulevel - 1) : 0, hi = newuexp(u.ulevel);
+        char_bar(lx, y, lw, Upolyd ? "Hit points (polymorphed)" : "Hit points", hp, hpmax, hc);
+        y += small + 26;
+        char_bar(lx, y, lw, "Power", u.uen, u.uenmax, TUI_RGB(80, 140, 240));
+        y += small + 26;
+        if (u.ulevel < MAXULEV) {
+            char lab[48];
+            snprintf(lab, sizeof lab, "Experience to level %d", u.ulevel + 1);
+            char_bar(lx, y, lw, lab, u.uexp - lo, hi - lo, TUI_RGB(200, 160, 255));
+        } else
+            char_bar(lx, y, lw, "Experience", u.uexp, u.uexp, TUI_RGB(200, 160, 255));
+        y += small + 30;
+    }
+
+    /* the six attributes */
+    {
+        static const char *const an[6] = {"St", "Dx", "Co", "In", "Wi", "Ch"};
+        static const int ai[6] = {A_STR, A_DEX, A_CON, A_INT, A_WIS, A_CHA};
+        int bw = (lw - 5 * 8) / 6, bhh = small + line + 8;
+        for (i = 0; i < 6; i++) {
+            int bx = lx + i * (bw + 8);
+            tui_fill(bx, y, bw, bhh, COL_PANEL2);
+            tui_text(bx + (bw - tui_text_w(UI_SIZE_HINT, an[i])) / 2, y + 4, UI_SIZE_HINT, an[i], COL_DIM);
+            if (ai[i] == A_STR)
+                str_text(buf, sizeof buf);
+            else
+                snprintf(buf, sizeof buf, "%d", ACURR(ai[i]));
+            {
+                int fs = tui_text_w(UI_SIZE_MENU, buf) <= bw - 6 ? UI_SIZE_MENU : UI_SIZE_HINT;
+            tui_text(bx + (bw - tui_text_w(fs, buf)) / 2, y + 4 + small + (UI_SIZE_MENU - fs) / 2, fs, buf,
+                     ACURR(ai[i]) > ABASE(ai[i]) ? COL_SELECTED
+                     : ACURR(ai[i]) < ABASE(ai[i]) ? COL_WARN : COL_TEXT);
+            }
+        }
+        y += bhh + 16;
+    }
+
+    /* the rest, two columns of label: value */
+    {
+        const char *lab[8];
+        static char val[8][BUFSZ];
+        int n = 0;
+        lab[n] = "Armor class"; snprintf(val[n++], BUFSZ, "%d", u.uac);
+        lab[n] = "Gold"; snprintf(val[n++], BUFSZ, "%ld", money_cnt(NH_invent));
+        lab[n] = "Turn"; snprintf(val[n++], BUFSZ, "%ld", NH_moves);
+        (void) NH_DESCRIBE_LEVEL(buf2);
+        if (!strncmp(buf2, "Dlvl:", 5))
+            snprintf(buf2, sizeof buf2, "level %d", depth(&u.uz));
+        else
+            (void) mungspaces(buf2);
+        lab[n] = "Where"; snprintf(val[n++], BUFSZ, "%s", buf2);
+        lab[n] = "Branch"; snprintf(val[n++], BUFSZ, "%s", NH_dungeons[u.uz.dnum].dname);
+        lab[n] = "Deepest"; snprintf(val[n++], BUFSZ, "level %d", deepest_lev_reached(FALSE));
+        for (i = 0; i < n; i++) {
+            int cy = y + i * (small + 4), vx = lx + tui_text_w(UI_SIZE_HINT, "Armor class") + 16;
+            tui_text(lx, cy, UI_SIZE_HINT, lab[i], COL_DIM);
+            tui_text_clip(vx, cy, UI_SIZE_HINT, val[i], COL_TEXT, lx + lw - vx);
+        }
+        y += n * (small + 4) + 12;
+    }
+
+    /* how the hero is: hunger, load, conditions */
+    {
+        int cx = lx, any = 0;
+        const char *st[2 + BL_MASK_BITS];
+        int ns = 0;
+        Uint32 col = COL_WARN;
+        if (st_val[BL_HUNGER][0] && strcmp(st_val[BL_HUNGER], " "))
+            st[ns++] = st_val[BL_HUNGER];
+        if (st_val[BL_CAP][0] && strcmp(st_val[BL_CAP], " "))
+            st[ns++] = st_val[BL_CAP];
+        for (i = 0; i < BL_MASK_BITS; i++)
+            if (st_cond & (1L << i))
+                st[ns++] = cond_names[i];
+        tui_text(cx, y, UI_SIZE_HINT, "Status", COL_DIM);
+        y += small + 2;
+        for (i = 0; i < ns; i++) {
+            const char *t = st[i];
+            int tw;
+            while (*t == ' ')
+                t++;
+            if (!*t)
+                continue;
+            tw = tui_text_w(UI_SIZE_HINT, t) + 16;
+            if (cx + tw > lx + lw)
+                cx = lx, y += small + 10;
+            tui_fill(cx, y, tw, small + 4, COL_PANEL2);
+            tui_text(cx + 8, y + 2, UI_SIZE_HINT, t, col);
+            cx += tw + 8;
+            any = 1;
+        }
+        if (!any)
+            tui_text(cx, y + 2, UI_SIZE_HINT, "Fine", COL_SELECTED);
+    }
+
+    /* what is worn and wielded */
+    y = body;
+    {
+        int rowh = UI_ICON + 4, labw = tui_text_w(UI_SIZE_HINT, "Right ring") + 12;
+        for (i = 0; i < nw; i++) {
+            int ry = y + i * rowh, ix = rx + labw;
+            if (i == cursor) {
+                tui_fill(rx - 8, ry - 3, rw + 16, rowh - 2, COL_CURSOR);
+                tui_fill(rx - 8, ry - 3, 4, rowh - 2, COL_TITLE);
+            }
+            tui_text(rx, ry + (UI_ICON - small) / 2 + 2, UI_SIZE_HINT, worn[i].slot, COL_DIM);
+            if (!worn[i].o) {
+                tui_frame(ix, ry, UI_ICON, UI_ICON, COL_PANEL2, 1);
+                tui_text(ix + UI_ICON + 10, ry + (UI_ICON - small) / 2 + 2, UI_SIZE_HINT, "-", COL_DIM);
+                continue;
+            }
+            {
+                int gl = obj_to_glyph(worn[i].o, rn2_on_display_rng), och, oc;
+                unsigned os;
+                int color = NO_COLOR, at = 0;
+                Uint32 tc = COL_TEXT;
+                if (!tui_draw_icon(gl, ix, ry, UI_ICON)) {
+                    nh_mapglyph(gl, &och, &oc, &os, 0, 0);
+                    tui_fill(ix, ry, UI_ICON, UI_ICON, COL_BG);
+                    tui_glyph(ix + (UI_ICON - tui_advance(UI_SIZE_MENU)) / 2, ry + 2, UI_SIZE_MENU, och,
+                              tui_nhcolor(oc));
+                }
+                snprintf(buf, sizeof buf, "%s", doname(worn[i].o));
+                worn_trim(buf);
+                if (iflags.use_menu_color && nh_menu_coloring(buf, &color, &at))
+                    tc = tui_nhcolor(color);
+                tui_text_clip(ix + UI_ICON + 10, ry + (UI_ICON - small) / 2 + 2, UI_SIZE_HINT, buf, tc,
+                              rx + rw - (ix + UI_ICON + 10));
+            }
+        }
+    }
+    tui_fill(x0 + 2, y0 + H - small - 18, W - 4, 1, COL_PANEL2);
+    tui_text_clip(lx, y0 + H - small - 12, UI_SIZE_HINT,
+                  "Up/Down: equipment   A: use it   X: attributes   Y: conduct   B: close", COL_ACCENT,
+                  W - 48);
+}
+
+static int character_page(void)
+{
+    Worn worn[16];
+    int nw = worn_list(worn), cursor = 0;
+    Tev ev;
+
+    while (cursor < nw - 1 && !worn[cursor].o)
+        cursor++;
+    if (!worn[cursor].o)
+        cursor = 0;
+
+    for (;;) {
+        char_draw(cursor);
+        tui_present();
+        if (!tui_wait(&ev, -1))
+            continue;
+        if (ev.type == TEV_QUIT)
+            return 0;
+        if (ev.type == TEV_DIR && (ev.dir == TDIR_N || ev.dir == TDIR_S)) {
+            cursor = (cursor + (ev.dir == TDIR_S ? 1 : nw - 1)) % nw;
+            continue;
+        }
+        if (ev.type != TEV_BTN)
+            continue;
+        switch (ev.btn) {
+        case BI_B:
+        case BI_START:
+        case BI_MENU:
+            tui_input_flush();
+            return 0;
+        case BI_A:
+            if (worn[cursor].o) {
+                char name[BUFSZ];
+                snprintf(name, sizeof name, "%s", doname(worn[cursor].o));
+                if (item_action_popup(worn[cursor].o, name))
+                    return 1;
+            }
+            break;
+        case BI_X:
+            tui_input_flush();
+            send_keys("\030");
+            return 1;
+        case BI_Y:
+            tui_input_flush();
+            send_keys("#conduct");
+            return 1;
+        }
+    }
 }
 
 /* the X popup */
@@ -1551,12 +1959,12 @@ static int command_popup(void)
 static int game_menu(void)
 {
     static const char *const labels[] = {
-        "Resume", "Save and exit", "Controls and buttons", "Map zoom in", "Map zoom out",
-        "Map style", "Line-drawn walls (text)", "Sound volumes", "Message log", "NetHack options",
+        "Resume", "Character", "Save and exit", "Controls and buttons", "Map zoom in", "Map zoom out",
+        "Map style", "Line-drawn walls (text)", "Fade to dark", "Sound volumes", "Message log", "NetHack options",
         "NetHack help", "Check for updates", "Quit game (no save)",
     };
     static const char *const ids[] = {
-        "", "save", "controls", "zoom", "zoomout", "tiles", "walls", "sound", "msglog", "options", "help", "update", "quit",
+        "", "character", "save", "controls", "zoom", "zoomout", "tiles", "walls", "fade", "sound", "msglog", "options", "help", "update", "quit",
     };
     TuiItem items[16];
     TuiList L;
@@ -1568,8 +1976,9 @@ static int game_menu(void)
         items[i].text = (char *) labels[i];
         items[i].selectable = 1;
     }
-    items[5].right = tilesets[tiles_on() ? tui_cfg.tiles : 0].name;
-    items[6].right = tui_cfg.boxwalls ? "on" : "off";
+    items[6].right = tilesets[tiles_on() ? tui_cfg.tiles : 0].name;
+    items[7].right = tui_cfg.boxwalls ? "on" : "off";
+    items[8].right = tui_cfg.fade ? "on" : "off";
     {
         static char ver[48];
         const UpdateStatus *u = update_status();
@@ -1577,7 +1986,7 @@ static int game_menu(void)
             snprintf(ver, sizeof ver, "v%s is out", u->latest);
         else
             snprintf(ver, sizeof ver, "v%s", TRIMHACK_VERSION);
-        items[11].right = ver;
+        items[13].right = ver;
     }
     memset(&L, 0, sizeof L);
     snprintf(title, sizeof title, "Trimhack %s - slot %d", TRIMHACK_VERSION, trimui_slot);
@@ -1668,12 +2077,17 @@ static int get_key(void)
     input_starts();
     tui_input_flush();
     for (;;) {
+        /* closed while one of Trimhack's popups was up: the popup took the event */
+        if (program_state.done_hup) {
+            show_cursor = FALSE;
+            return '\033';
+        }
         show_cursor = TRUE;
         draw_scene_cursor();
         if (trimui_in_getpos)
             tui_hintbar("Move: d-pad   A: pick   B: cancel   L1/R1: monsters/objects   L2/R2: < >   X: more");
         tui_present();
-        if (!tui_wait(&ev, -1))
+        if (!tui_wait(&ev, fade_moving ? 16 : -1))
             continue;
         tui_toast_text[0] = 0;
         switch (ev.type) {
@@ -1774,7 +2188,7 @@ static int trimui_nhgetch(void)
     return k == 0 ? '\033' : k;
 }
 
-static int trimui_nh_poskey(int *x, int *y, int *mod)
+static int trimui_nh_poskey(NH_COORD *x, NH_COORD *y, int *mod)
 {
     *x = *y = *mod = 0;
     return trimui_nhgetch();
@@ -1836,7 +2250,7 @@ static int parse_choices(const char *query, char *out, int max, char *title, int
             p += 2;
             continue;
         }
-        if (!index(out, *p) || n == 0)
+        if (!strchr(out, *p) || n == 0)
             out[n++] = *p;
     }
     out[n] = 0;
@@ -1867,9 +2281,11 @@ static char pick_item(const char *query, const char *letters)
             {
                 int oc, och;
                 unsigned os;
-                (void) mapglyph(obj_to_glyph(o, rn2_on_display_rng), &och, &oc, &os, 0, 0, 0);
+                int gl = obj_to_glyph(o, rn2_on_display_rng);
+                nh_mapglyph(gl, &och, &oc, &os, 0, 0);
                 items[n].sym = och;
-                items[n].symcolor = nh_color(oc);
+                items[n].symcolor = tui_nhcolor(oc);
+                items[n].glyph = gl + 1;
             }
         } else if (isalpha((uchar) c))
             continue; /* a letter with nothing on it */
@@ -1880,8 +2296,8 @@ static char pick_item(const char *query, const char *letters)
         items[n].selectable = 1;
         if (o && iflags.use_menu_color) {
             int col = NO_COLOR, at = 0;
-            if (get_menu_coloring(texts[n], &col, &at))
-                items[n].color = nh_color(col);
+            if (nh_menu_coloring(texts[n], &col, &at))
+                items[n].color = tui_nhcolor(col);
         }
         items[n].data = c;
         n++;
@@ -1899,7 +2315,7 @@ static char pick_item(const char *query, const char *letters)
     return r < 0 ? '\033' : (char) items[r].data;
 }
 
-static char trimui_yn_function(const char *query, const char *resp, CHAR_P def)
+static char trimui_yn_function(const char *query, const char *resp, NH_CHAR_P def)
 {
     char res, choices[BUFSZ], title[BUFSZ], letters[80], hbuf[BUFSZ * 2];
     int k;
@@ -1909,7 +2325,7 @@ static char trimui_yn_function(const char *query, const char *resp, CHAR_P def)
         goto done;
     }
     if (program_state.done_hup)
-        return resp && index(resp, 'q') ? 'q' : resp && index(resp, 'n') ? 'n' : '\033';
+        return resp && strchr(resp, 'q') ? 'q' : resp && strchr(resp, 'n') ? 'n' : '\033';
     input_starts();
     if (resp) {
         const char *labels[32];
@@ -1917,7 +2333,7 @@ static char trimui_yn_function(const char *query, const char *resp, CHAR_P def)
         int n = 0, i, d = 0;
         char *e;
         snprintf(choices, sizeof choices, "%s", resp);
-        if ((e = index(choices, '\033')) != 0)
+        if ((e = strchr(choices, '\033')) != 0)
             *e = 0;
         for (i = 0; choices[i] && n < 32; i++) {
             char c = choices[i];
@@ -1939,7 +2355,7 @@ static char trimui_yn_function(const char *query, const char *resp, CHAR_P def)
         keys[n] = 0;
         i = tui_choice(query, labels, keys, n, d);
         if (i < 0)
-            res = index(choices, 'q') ? 'q' : index(choices, 'n') ? 'n' : def ? def : '\033';
+            res = strchr(choices, 'q') ? 'q' : strchr(choices, 'n') ? 'n' : def ? def : '\033';
         else
             res = keys[i];
     } else if (strstri(query, "direction")) {
@@ -2085,6 +2501,16 @@ static void trimui_status_update(int fld, genericptr_t ptr, int chg, int percent
 }
 
 /* ------------------------------------------------------------------ the rest */
+#ifdef TRIMHACK_NH5
+static void trimui_print_glyph(winid win, coordxy x, coordxy y, const glyph_info *gi, const glyph_info *bkgi)
+{
+    int glyph = gi->glyph, bkglyph = bkgi ? bkgi->glyph : NO_GLYPH;
+    int ch = gi->ttychar, color = gi->gm.sym.color;
+    unsigned special = gi->gm.glyphflags;
+    (void) win;
+    if (x < 0 || x >= COLNO || y < 0 || y >= ROWNO)
+        return;
+#else
 static void trimui_print_glyph(winid win, XCHAR_P x, XCHAR_P y, int glyph, int bkglyph)
 {
     int ch, color;
@@ -2092,7 +2518,8 @@ static void trimui_print_glyph(winid win, XCHAR_P x, XCHAR_P y, int glyph, int b
     (void) win;
     if (x < 0 || x >= COLNO || y < 0 || y >= ROWNO)
         return;
-    (void) mapglyph(glyph, &ch, &color, &special, x, y, 0);
+    nh_mapglyph(glyph, &ch, &color, &special, x, y);
+#endif
     mapc[x][y].glyph = glyph;
     mapc[x][y].bkglyph = bkglyph;
     mapc[x][y].ch = ch;
@@ -2154,8 +2581,9 @@ static void trimui_get_nh_event(void)
 {
 }
 
-static void trimui_update_inventory(void)
+static void trimui_update_inventory(NH5_ARG1(int arg))
 {
+    NH5_ONLY((void) arg;)
 }
 
 static void trimui_suspend_nhwindows(const char *s)
@@ -2167,6 +2595,7 @@ static void trimui_resume_nhwindows(void)
 {
 }
 
+#ifndef TRIMHACK_NH5
 static void trimui_start_screen(void)
 {
 }
@@ -2174,8 +2603,9 @@ static void trimui_start_screen(void)
 static void trimui_end_screen(void)
 {
 }
+#endif
 
-static char *trimui_getmsghistory(BOOLEAN_P init)
+static char *trimui_getmsghistory(NH_BOOL_P init)
 {
     static int at;
     if (init)
@@ -2185,7 +2615,7 @@ static char *trimui_getmsghistory(BOOLEAN_P init)
     return (char *) 0;
 }
 
-static void trimui_putmsghistory(const char *msg, BOOLEAN_P restoring)
+static void trimui_putmsghistory(const char *msg, NH_BOOL_P restoring)
 {
     (void) restoring;
     if (msg)
@@ -2209,7 +2639,7 @@ static void trimui_init_nhwindows(int *argcp, char **argv)
 {
     (void) argcp;
     (void) argv;
-    fprintf(stderr, "Trimhack %s (NetHack 3.6.7)\n", TRIMHACK_VERSION);
+    fprintf(stderr, "Trimhack %s (NetHack %d.%d.%d)\n", TRIMHACK_VERSION, VERSION_MAJOR, VERSION_MINOR, PATCHLEVEL);
     tui_cfg_load();
     if (!tui_gfx_init()) {
         fprintf(stderr, "trimhack: no screen\n");
@@ -2264,8 +2694,17 @@ int trimui_slot = 1;
 
 typedef struct {
     boolean used;
-    char name[PL_NSIZ], desc[BUFSZ];
+    boolean old; /* saved by another NetHack version: it can't be loaded */
+    char name[PL_NSIZ], desc[BUFSZ], nhver[16];
 } SlotInfo;
+
+/* the NetHack version this game is, as slot infos record it */
+static const char *nh_version_str(void)
+{
+    static char v[16];
+    snprintf(v, sizeof v, "%d.%d.%d", VERSION_MAJOR, VERSION_MINOR, PATCHLEVEL);
+    return v;
+}
 
 static boolean slot_saved(int n)
 {
@@ -2285,10 +2724,11 @@ static void slot_read(int n, SlotInfo *si)
     if (!si->used)
         return;
     snprintf(si->name, sizeof si->name, "Hero");
+    snprintf(si->nhver, sizeof si->nhver, "3.6.7"); /* infos from before 5.0 don't say */
     snprintf(path, sizeof path, "save/slot%d.info", n);
     if ((f = fopen(path, "r")) != 0) {
         while (fgets(line, sizeof line, f)) {
-            char *v = index(line, '=');
+            char *v = strchr(line, '=');
             line[strcspn(line, "\r\n")] = 0;
             if (!v)
                 continue;
@@ -2305,6 +2745,8 @@ static void slot_read(int n, SlotInfo *si)
                 snprintf(xl, sizeof xl, "%s", v);
             else if (!strcmp(line, "turn"))
                 snprintf(turn, sizeof turn, "%s", v);
+            else if (!strcmp(line, "nethack"))
+                snprintf(si->nhver, sizeof si->nhver, "%s", v);
         }
         fclose(f);
     }
@@ -2313,6 +2755,11 @@ static void slot_read(int n, SlotInfo *si)
                  turn);
     else
         snprintf(si->desc, sizeof si->desc, "%s", si->name);
+    si->old = strcmp(si->nhver, nh_version_str()) != 0;
+    if (si->old) {
+        size_t l = strlen(si->desc);
+        snprintf(si->desc + l, sizeof si->desc - l, " (NetHack %s)", si->nhver);
+    }
 }
 
 /* while playing: what the start screen shows for this slot */
@@ -2326,9 +2773,10 @@ static void slot_write_info(void)
     snprintf(path, sizeof path, "save/slot%d.info", trimui_slot);
     if (!(f = fopen(path, "w")))
         return;
-    fprintf(f, "name=%s\nrole=%s\nrace=%s\nxl=%d\nwhere=%s %d\nturn=%ld\n", plname,
-            (flags.female && urole.name.f) ? urole.name.f : urole.name.m, urace.adj, u.ulevel,
-            In_endgame(&u.uz) ? "the Planes" : dungeons[u.uz.dnum].dname, depth(&u.uz), moves);
+    fprintf(f, "nethack=%s\n", nh_version_str());
+    fprintf(f, "name=%s\nrole=%s\nrace=%s\nxl=%d\nwhere=%s %d\nturn=%ld\n", NH_plname,
+            (flags.female && NH_urole.name.f) ? NH_urole.name.f : NH_urole.name.m, NH_urace.adj, u.ulevel,
+            In_endgame(&u.uz) ? "the Planes" : NH_dungeons[u.uz.dnum].dname, depth(&u.uz), NH_moves);
     fclose(f);
 }
 
@@ -2388,7 +2836,7 @@ again:
         snprintf(texts[i], BUFSZ, "%s", si[i].used ? si[i].desc : "- empty: new game -");
         items[i].text = texts[i];
         items[i].right = labels[i];
-        items[i].color = si[i].used ? COL_TEXT : COL_DIM;
+        items[i].color = si[i].used && !si[i].old ? COL_TEXT : COL_DIM;
         items[i].selectable = 1;
     }
     exit_at = NSLOTS;
@@ -2434,8 +2882,20 @@ again:
         nh_terminate(EXIT_SUCCESS);
     }
     trimui_slot = r + 1;
+    if (si[r].used && si[r].old) {
+        /* a save from another NetHack version (3.6.7 under 5.0): it can't be
+         * loaded, so the slot can only start again */
+        static const char *const ny[] = {"New game", "Back"};
+        char q[BUFSZ];
+        snprintf(q, sizeof q, "%s was saved by NetHack %s, which this NetHack %s can't load. "
+                 "Start a new game in slot %d?", si[r].name, si[r].nhver, nh_version_str(), r + 1);
+        if (tui_choice(q, ny, "yn", 2, 1) != 0)
+            goto again;
+        slot_delete(r + 1);
+        si[r].used = FALSE;
+    }
     if (si[r].used) { /* continue: NetHack restores save/slotN */
-        snprintf(plname, PL_NSIZ, "%s", si[r].name);
+        snprintf(NH_plname, PL_NSIZ, "%s", si[r].name);
         return;
     }
     snprintf(buf, sizeof buf, "%s", tui_cfg.lastname[0] ? tui_cfg.lastname : "Hero");
@@ -2446,8 +2906,8 @@ again:
             goto again;
     }
     tui_input_flush();
-    snprintf(plname, PL_NSIZ, "%s", buf);
-    snprintf(tui_cfg.lastname, sizeof tui_cfg.lastname, "%s", plname);
+    snprintf(NH_plname, PL_NSIZ, "%s", buf);
+    snprintf(tui_cfg.lastname, sizeof tui_cfg.lastname, "%s", NH_plname);
     tui_cfg_save();
 }
 
@@ -2580,7 +3040,7 @@ again:
         char q[BUFSZ];
         const char *rn = (flags.initgend == 1 && roles[flags.initrole].name.f) ? roles[flags.initrole].name.f
                                                                                  : roles[flags.initrole].name.m;
-        snprintf(q, sizeof q, "%s the %s %s %s %s", plname, aligns[flags.initalign].adj,
+        snprintf(q, sizeof q, "%s the %s %s %s %s", NH_plname, aligns[flags.initalign].adj,
                  genders[flags.initgend].adj, races[flags.initrace].adj, rn);
         r = tui_choice(q, conf, "ynq", 3, 0);
         if (r == 2)
@@ -2595,7 +3055,7 @@ restart:
     goto again;
 }
 
-static char trimui_message_menu(CHAR_P let, int how, const char *mesg)
+static char trimui_message_menu(NH_CHAR_P let, int how, const char *mesg)
 {
     return genl_message_menu(let, how, mesg);
 }
@@ -2606,6 +3066,45 @@ static void trimui_putmixed(winid w, int attr, const char *str)
 }
 
 /* ------------------------------------------------------------------ the procs */
+#ifdef TRIMHACK_NH5
+static win_request_info *trimui_ctrl_nhwindow(winid w, int req, win_request_info *wri)
+{
+    (void) w;
+    (void) req;
+    return wri;
+}
+
+struct window_procs trimui_procs = {
+    "trimui", wp_trimui,
+    WC_COLOR | WC_HILITE_PET | WC_INVERSE,
+    WC2_HILITE_STATUS | WC2_FLUSH_STATUS | WC2_RESET_STATUS | WC2_SUPPRESS_HIST,
+    { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 },
+    trimui_init_nhwindows, trimui_player_selection, trimui_askname, trimui_get_nh_event,
+    trimui_exit_nhwindows, trimui_suspend_nhwindows, trimui_resume_nhwindows, trimui_create_nhwindow,
+    trimui_clear_nhwindow, trimui_display_nhwindow, trimui_destroy_nhwindow, trimui_curs, trimui_putstr,
+    trimui_putmixed, trimui_display_file, trimui_start_menu, trimui_add_menu, trimui_end_menu,
+    trimui_select_menu, trimui_message_menu, trimui_mark_synch, trimui_wait_synch,
+#ifdef CLIPPING
+    trimui_cliparound,
+#endif
+#ifdef POSITIONBAR
+    0,
+#endif
+    trimui_print_glyph, trimui_raw_print, trimui_raw_print_bold, trimui_nhgetch, trimui_nh_poskey,
+    trimui_nhbell, trimui_doprev_message, trimui_yn_function, trimui_getlin, trimui_get_ext_cmd,
+    trimui_number_pad, trimui_delay_output,
+#ifdef CHANGE_COLOR
+    0,
+#ifdef MACOS9
+    0, 0,
+#endif
+    0,
+#endif
+    trimui_outrip, genl_preference_update, trimui_getmsghistory, trimui_putmsghistory,
+    trimui_status_init, genl_status_finish, genl_status_enablefield, trimui_status_update,
+    genl_can_suspend_no, trimui_update_inventory, trimui_ctrl_nhwindow,
+};
+#else
 struct window_procs trimui_procs = {
     "trimui",
     WC_COLOR | WC_HILITE_PET | WC_INVERSE,
@@ -2637,3 +3136,4 @@ struct window_procs trimui_procs = {
     trimui_getmsghistory, trimui_putmsghistory, trimui_status_init, genl_status_finish,
     genl_status_enablefield, trimui_status_update, genl_can_suspend_no,
 };
+#endif

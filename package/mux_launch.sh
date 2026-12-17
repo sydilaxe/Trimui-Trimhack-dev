@@ -1,5 +1,5 @@
 #!/bin/sh
-# HELP: Trimhack: NetHack 3.6.7 for the TrimUI Brick. X: commands, Y: inventory, START: menu.
+# HELP: Trimhack: NetHack 5.0 for the TrimUI Brick. X: commands, Y: inventory, START: menu.
 # ICON: trimhack
 # GRID: Trimhack
 

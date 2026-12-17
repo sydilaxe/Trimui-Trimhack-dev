@@ -53,10 +53,10 @@ void tui_panel(int x, int y, int w, int h);
 
 /* ------------------------------------------------------------------ input */
 typedef enum { TEV_NONE, TEV_DIR, TEV_BTN, TEV_KEY, TEV_QUIT, TEV_PAN } TevType;
-enum { DIR_N, DIR_NE, DIR_E, DIR_SE, DIR_S, DIR_SW, DIR_W, DIR_NW };
+enum { TDIR_N, TDIR_NE, TDIR_E, TDIR_SE, TDIR_S, TDIR_SW, TDIR_W, TDIR_NW };
 typedef struct {
     TevType type;
-    int dir;    /* TEV_DIR, TEV_PAN (right stick): DIR_N.. */
+    int dir;    /* TEV_DIR, TEV_PAN (right stick): TDIR_N.. */
     int repeat; /* TEV_DIR: 1 if an auto-repeat */
     int btn;    /* TEV_BTN: BiButton (presses only) */
     int key;    /* TEV_KEY: a character typed on a keyboard */
@@ -83,6 +83,7 @@ typedef struct {
     int tiles;                 /* map style: 0 text, 1 NetHack tiles, 2 Fendeep */
     int tzoom;                 /* tiles: zoom step */
     int boxwalls;              /* line-drawing walls */
+    int fade;                  /* what is out of sight fades to dark */
     int msglines;              /* message lines above the map */
     int sfx, amb;              /* sound effects, ambience: 0..10 */
     char lastname[32];

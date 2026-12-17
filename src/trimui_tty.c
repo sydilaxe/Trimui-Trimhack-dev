@@ -19,7 +19,9 @@ void settty(const char *s)
 
 void setftty(void)
 {
+#ifndef TRIMHACK_NH5 /* 5.0 dropped start_screen() */
     start_screen();
+#endif
 }
 
 void intron(void)
