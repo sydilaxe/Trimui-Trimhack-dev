@@ -2,6 +2,7 @@
  * commands the X popup offers. Any command can be put on L1, R1, L2, R2, F1
  * or F2 from the popup; the choice is saved. */
 #include "tui.h"
+#include "safefile.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -202,7 +203,8 @@ void tui_cfg_load(void)
 
 void tui_cfg_save(void)
 {
-    FILE *f = fopen(CFG_FILE, "w");
+    SafeFile sf;
+    FILE *f = safe_open(&sf, CFG_FILE);
     int i;
 
     if (!f)
@@ -215,5 +217,5 @@ void tui_cfg_save(void)
     fprintf(f, "fade=%d\n", tui_cfg.fade);
     fprintf(f, "zoom=%d\nboxwalls=%d\nmsglines=%d\nlastname=%s\n", tui_cfg.zoom, tui_cfg.boxwalls,
             tui_cfg.msglines, tui_cfg.lastname);
-    fclose(f);
+    safe_close(&sf, 0);
 }

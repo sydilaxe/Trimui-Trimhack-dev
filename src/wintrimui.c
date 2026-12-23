@@ -16,6 +16,7 @@
 #include "version.h"
 #include "update.h"
 #include "net.h"
+#include "safefile.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -2766,18 +2767,19 @@ static void slot_read(int n, SlotInfo *si)
 static void slot_write_info(void)
 {
     char path[64];
+    SafeFile sf;
     FILE *f;
 
     if (!program_state.in_moveloop || program_state.gameover)
         return;
     snprintf(path, sizeof path, "save/slot%d.info", trimui_slot);
-    if (!(f = fopen(path, "w")))
+    if (!(f = safe_open(&sf, path)))
         return;
     fprintf(f, "nethack=%s\n", nh_version_str());
     fprintf(f, "name=%s\nrole=%s\nrace=%s\nxl=%d\nwhere=%s %d\nturn=%ld\n", NH_plname,
             (flags.female && NH_urole.name.f) ? NH_urole.name.f : NH_urole.name.m, NH_urace.adj, u.ulevel,
             In_endgame(&u.uz) ? "the Planes" : NH_dungeons[u.uz.dnum].dname, depth(&u.uz), NH_moves);
-    fclose(f);
+    safe_close(&sf, 0);
 }
 
 static void slot_delete(int n)
