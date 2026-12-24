@@ -9,7 +9,10 @@ version keeps your saved games, scores, `.nethackrc` and button choices (`trimha
 version on, Trimhack can also update itself over Wi-Fi.
 
 **NetHack 5.0**
-- Trimhack now runs NetHack 5.0.0 (it was 3.6.7): new monsters, items, levels and the tutorial.
+- Trimhack now runs NetHack 5.0.1, the December 2026 update: security fixes, and many bug fixes (among them
+  spellcasting monsters summoning more often than intended).
+- Games saved by NetHack 5.0.0 (Trimhack 0.6.0) carry on in 5.0.1. An older Trimhack can't load them
+  again once 5.0.1 has saved them.
 - Games saved by the 3.6.7 build can't be loaded by 5.0. Their slots show dimmed, marked with the
   NetHack version, and picking one asks before starting a new game there.
 

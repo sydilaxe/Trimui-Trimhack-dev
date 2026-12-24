@@ -134,16 +134,19 @@ jobs:
           echo "A START A A A wait:300 k:n wait:300 shot:$s/1-tiles X shot:$s/2-commands B Y shot:$s/3-inventory B START shot:$s/4-menu B" > ../play1.txt
           HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=disk SDL_DISKAUDIOFILE=../play1.raw \
             TRIMHACK_WINDOWED=1 TRIMHACK_SCRIPT=../play1.txt timeout 60 ./trimhack 2>&1 | tee ../play1.log
-          grep -q "^Trimhack $(make -s -C ../.. version) (NetHack 5.0.0)" ../play1.log
+          grep -q "^Trimhack $(make -s -C ../.. version) (NetHack 5.0.1)" ../play1.log
           grep -q "screen 1024x768" ../play1.log
           grep -q "sound through disk" ../play1.log
           grep -q "ambience 1$" ../play1.log   # the first level is a cave
           # the script ends as if MustardOS closed the game: it must have saved
-          test -f save/slot1 && grep -qx "name=Hero" save/slot1.info && grep -qx "nethack=5.0.0" save/slot1.info
+          test -f save/slot1 && grep -qx "name=Hero" save/slot1.info && grep -qx "nethack=5.0.1" save/slot1.info
+          # a game saved by 5.0.0 continues too (5.0.1 loads its saves): the slot list must not refuse it
+          sed -i 's/^nethack=.*/nethack=5.0.0/' save/slot1.info
           # start again: slot 1 is listed, continue it, look around, overview, switch to Fendeep, the character page
           echo "shot:$s/5-continue A A pan:W pan:W shot:$s/6-look R3 shot:$s/7-overview R3 START S S S S S S A shot:$s/8-fendeep START S A shot:$s/10-character B" > ../play2.txt
           HOME=$PWD NETHACKDIR=$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy TRIMHACK_WINDOWED=1 \
             TRIMHACK_SCRIPT=../play2.txt timeout 60 ./trimhack
+          grep -qx "nethack=5.0.1" save/slot1.info   # played, and saved again by this version
           grep -q "^mapstyle=2" trimhack.cfg   # NetHack tiles -> Fendeep, remembered
           # a second hero in slot 2 (typed on the on-screen keyboard), then slot 2 deleted
           echo "S A B B B B k:Z k:o k:e START A A A wait:300 k:n wait:300" > ../play4.txt

@@ -2707,6 +2707,23 @@ static const char *nh_version_str(void)
     return v;
 }
 
+/* whether this NetHack loads a save written by version ver: its own, and those
+ * back to VERSION_COMPATIBILITY (5.0.1 loads 5.0.0's) */
+static boolean nh_loads_version(const char *ver)
+{
+#ifdef VERSION_COMPATIBILITY
+    int a, b, c;
+    long v;
+
+    if (sscanf(ver, "%d.%d.%d", &a, &b, &c) == 3) {
+        v = ((long) a << 24) | ((long) b << 16) | ((long) c << 8);
+        return v >= (VERSION_COMPATIBILITY & ~0xffL)
+               && v <= (((long) VERSION_MAJOR << 24) | ((long) VERSION_MINOR << 16) | ((long) PATCHLEVEL << 8));
+    }
+#endif
+    return strcmp(ver, nh_version_str()) == 0;
+}
+
 static boolean slot_saved(int n)
 {
     char path[64];
@@ -2756,7 +2773,7 @@ static void slot_read(int n, SlotInfo *si)
                  turn);
     else
         snprintf(si->desc, sizeof si->desc, "%s", si->name);
-    si->old = strcmp(si->nhver, nh_version_str()) != 0;
+    si->old = !nh_loads_version(si->nhver);
     if (si->old) {
         size_t l = strlen(si->desc);
         snprintf(si->desc + l, sizeof si->desc - l, " (NetHack %s)", si->nhver);

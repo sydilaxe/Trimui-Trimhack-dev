@@ -146,8 +146,8 @@ make run            # desktop build in a window (needs SDL2 dev files)
 
 How it is put together:
 
-- `make` clones NetHack at tag `NetHack-5.0.0_Released` (released May 2026) with its pinned Lua submodule into
-  `build/nethack5` and applies [`patches/nethack-5.0.0-trimui.patch`](patches/nethack-5.0.0-trimui.patch)
+- `make` clones NetHack at tag `NetHack-5.0.1_Release` (released December 2026), its own copy of Lua included, into
+  `build/nethack5` and applies [`patches/nethack-5.0.1-trimui.patch`](patches/nethack-5.0.1-trimui.patch)
   (registers the window port, puts saves in slots, lets it know when the game is picking a map position,
   drops `compress`).
 - NetHack's own Linux hints build its tools (makedefs, dlb, tilemap, tile2bmp) on the build machine to make
@@ -164,8 +164,8 @@ How it is put together:
 The port also still builds against NetHack 3.6.7: add `NHV=3` to any target (`make NHV=3 run`,
 `make NHV=3 package`). It uses `build/nethack`, [`patches/nethack-3.6.7-trimui.patch`](patches/nethack-3.6.7-trimui.patch)
 and its own output folders (`build/desktop-nh3`, `build/device-nh3`). [`src/nhcompat.h`](src/nhcompat.h) covers the
-differences between the two. Each save slot records the NetHack version that wrote it: 5.0 can't load a
-3.6.7 save, so the slot list marks one with its version and offers to start a new game there.
+differences between the two. Each save slot records the NetHack version that wrote it. 5.0.1 loads
+games saved by 5.0.0. It can't load a 3.6.7 save, so the slot list marks one with its version and offers to start a new game there.
 
 Desktop keys (for testing): arrows move, Enter = A, Esc = B, Tab = X, Insert = Y, PgUp/PgDn = L1/R1,
 Home/End = L2/R2, F1/F2, F9 = SELECT, F10 = START, and letters go straight to NetHack.
