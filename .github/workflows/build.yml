@@ -86,12 +86,19 @@ jobs:
           if unzip -Z1 $m | grep -Eq '^/|(^|/)\.\.(/|$)|\\'; then echo "::error::$m has unsafe paths"; exit 1; fi
           if unzip -Zl $m | grep -Eq '^[bclps]'; then echo "::error::$m has links or devices"; exit 1; fi
           (cd build && sha256sum Trimhack-mustardos.muxapp > Trimhack-mustardos.muxapp.sha256)
+      - name: The manual (its commands, menu and buttons checked against the source, then the PDF)
+        run: |
+          pip install markdown-it-py
+          v=$(printf '%s' "$RELEASE_TAG" | tr -d '[:space:]'); v=${v#[vV]}
+          make manual ${v:+VERSION="$v"}
+          head -c 5 build/Trimhack-Manual.pdf | grep -q '%PDF-'
       - uses: actions/upload-artifact@v4
         with:
           name: Trimhack-mustardos
           path: |
             build/Trimhack-mustardos.muxapp
             build/Trimhack-mustardos.muxapp.sha256
+            build/Trimhack-Manual.pdf
 
   desktop:
     name: Desktop build + scripted play (offscreen)
@@ -251,7 +258,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files="Trimhack-mustardos.muxapp Trimhack-mustardos.muxapp.sha256"
+          files="Trimhack-mustardos.muxapp Trimhack-mustardos.muxapp.sha256 Trimhack-Manual.pdf"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" $files --repo "$GITHUB_REPOSITORY" --clobber
           else

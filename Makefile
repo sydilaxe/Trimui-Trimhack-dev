@@ -5,6 +5,7 @@
 #   make device       cross-compile with zig for the device: build/device/trimhack
 #   make package      build/Trimhack-mustardos.muxapp (copy to ARCHIVE/, install in Archive Manager)
 #   make install SD=/path/to/card
+#   make manual       build/Trimhack-Manual.pdf from docs/manual.md
 #
 # NetHack's source is fetched (pinned tag, its own Lua included) into
 # build/nethack5 and patched with patches/nethack-5.0.1-trimui.patch. Its data
@@ -336,10 +337,17 @@ install: package
 version:
 	@echo $(VERSION)
 
+# the manual (docs/manual.md) as a PDF: needs markdown-it-py and Chrome or Chromium. Its commands, game menu
+# and buttons are checked against the source first (manual-check: only that)
+manual:
+	python3 tools/manual.py --version $(VERSION) --out build/Trimhack-Manual.pdf
+manual-check:
+	python3 tools/manual.py --check
+
 clean:
 	rm -rf build/obj-desktop* build/obj-device* build/desktop* build/device* build/lua-* build/sdl2 build/mux build/*.muxapp
 
 distclean:
 	rm -rf build
 
-.PHONY: version all desktop device run audiotest fendeep update-test update-game-test gamefiles gamedir gamedir-desktop package install clean distclean hostdata
+.PHONY: version manual manual-check all desktop device run audiotest fendeep update-test update-game-test gamefiles gamedir gamedir-desktop package install clean distclean hostdata

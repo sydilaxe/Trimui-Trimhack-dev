@@ -8,6 +8,9 @@ Copy `Trimhack-mustardos.muxapp` into the `ARCHIVE` folder of the first SD card,
 version keeps your saved games, scores, `.nethackrc` and button choices (`trimhack.cfg`). From this
 version on, Trimhack can also update itself over Wi-Fi.
 
+**A manual**
+- `Trimhack-Manual.pdf`, attached below: every button and command, prompts, the game menu, sound, files and settings.
+
 **NetHack 5.0**
 - Trimhack now runs NetHack 5.0.1, the December 2026 update: security fixes, and many bug fixes (among them
   spellcasting monsters summoning more often than intended).

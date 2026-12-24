@@ -5,6 +5,9 @@ under **MustardOS (muOS)**, played with the buttons alone: no keyboard needed.
 
 **Latest release:** [v0.6.1](../../releases/tag/v0.6.1) · [all releases](../../releases)
 
+**Manual:** [docs/manual.md](docs/manual.md): every button, command and menu, sound and settings. Each release also has it
+as `Trimhack-Manual.pdf`.
+
 Trimhack is a new NetHack window port (`trimui`, in [`src/`](src)) drawn with SDL2:
 
 - **Three map styles**, switched in the game menu (START → Map style) and remembered: NetHack's own
@@ -139,6 +142,13 @@ Needs `make`, a C compiler, `git`, `python3`, `zip`, and zig 0.14 (`pip install 
 ```bash
 make package        # build/Trimhack-mustardos.muxapp (device binary built with zig)
 ```
+
+```bash
+make manual         # build/Trimhack-Manual.pdf from docs/manual.md (needs markdown-it-py and Chrome or Chromium)
+```
+
+`tools/manual.py` fails, and CI with it, when the commands, the game menu or the six buttons in the manual aren't the
+game's.
 
 ```bash
 make run            # desktop build in a window (needs SDL2 dev files)
