@@ -3,7 +3,7 @@
 [NetHack 5.0](https://github.com/NetHack/NetHack) for the **TrimUI Brick, Brick Hammer and Brick Pro**
 under **MustardOS (muOS)**, played with the buttons alone: no keyboard needed.
 
-**Latest release:** [v0.6.0](../../releases/tag/v0.6.0) · [all releases](../../releases)
+**Latest release:** [v0.6.1](../../releases/tag/v0.6.1) · [all releases](../../releases)
 
 Trimhack is a new NetHack window port (`trimui`, in [`src/`](src)) drawn with SDL2:
 
