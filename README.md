@@ -3,7 +3,7 @@
 [NetHack 5.0](https://github.com/NetHack/NetHack) for the **TrimUI Brick, Brick Hammer and Brick Pro**
 under **MustardOS (muOS)**, played with the buttons alone: no keyboard needed.
 
-**Latest release:** [v0.2.0](../../releases/tag/v0.2.0) · [all releases](../../releases)
+**Latest release:** [v0.6.0](../../releases/tag/v0.6.0) · [all releases](../../releases)
 
 Trimhack is a new NetHack window port (`trimui`, in [`src/`](src)) drawn with SDL2:
 
@@ -176,11 +176,11 @@ Home/End = L2/R2, F1/F2, F9 = SELECT, F10 = START, and letters go straight to Ne
 The version is `TRIMHACK_VERSION` in [`src/version.h`](src/version.h) (`make version` prints it); the
 game menu's title and `log.txt` show it, and the package carries it in `VERSION`.
 
-To release: push a tag `vX.Y.Z` (or create a release on GitHub, or run the **build** workflow by hand
+To release: set the new version in `src/version.h` and the **Latest release** line above, merge that, then push a tag `vX.Y.Z` (or create a release on GitHub, or run the **build** workflow by hand
 with `release_tag` filled in). CI builds the package **as the tag's version**, checks that the binary
 and `VERSION` carry it, and publishes `Trimhack-mustardos.muxapp` and its `.sha256` with
-[`.github/release-notes.md`](.github/release-notes.md). Afterwards bump `src/version.h` and the
-**Latest release** line above together (CI checks they match).
+[`.github/release-notes.md`](.github/release-notes.md). CI fails when
+the tag isn't that version, when the two differ, or when they are behind the newest tag.
 
 ## Updates
 
