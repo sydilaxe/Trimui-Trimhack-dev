@@ -381,6 +381,18 @@ void tui_panel(int x, int y, int w, int h)
 }
 
 /* ------------------------------------------------------------------ init */
+/* until the game draws its first screen: the tiles and sounds take a moment */
+static void draw_loading(void)
+{
+    int big = tui_H / 14, small = tui_H / 28, w = tui_text_w(big, "TRIMHACK");
+    int x = (tui_W - w) / 2, y = tui_H / 2 - big;
+
+    tui_fill(0, 0, tui_W, tui_H, COL_BG);
+    tui_fill(x - big / 2, y, big / 5, big, COL_TITLE);
+    tui_text(x, y, big, "TRIMHACK", COL_TEXT);
+    tui_text((tui_W - tui_text_w(small, "LOADING...")) / 2, y + big * 2, small, "LOADING...", COL_DIM);
+}
+
 int tui_gfx_init(void)
 {
     SDL_DisplayMode dm;
@@ -406,8 +418,8 @@ int tui_gfx_init(void)
         fprintf(stderr, "trimhack: no window: %s\n", SDL_GetError());
         return 0;
     }
-    tui_fill(0, 0, tui_W, tui_H, COL_BG);
     make_screen(1);
+    draw_loading();
     present_now();
     opened_at = SDL_GetTicks();
     fprintf(stderr, "trimhack: screen %dx%d\n", tui_W, tui_H);
