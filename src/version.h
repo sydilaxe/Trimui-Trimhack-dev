@@ -2,5 +2,5 @@
  * passed in by the Makefile); otherwise this one. Bump it with the README's
  * "Latest release" line before tagging a release: CI checks that they and the tag match. */
 #ifndef TRIMHACK_VERSION
-#define TRIMHACK_VERSION "0.6.1"
+#define TRIMHACK_VERSION "0.6.2"
 #endif

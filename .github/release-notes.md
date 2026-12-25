@@ -10,6 +10,7 @@ version on, Trimhack can also update itself over Wi-Fi.
 
 **A manual**
 - `Trimhack-Manual.pdf`, attached below: every button and command, prompts, the game menu, sound, files and settings.
+- 0.6.2 is 0.6.1 with the manual's picture of the game menu brought up to date. The game itself is the same.
 
 **NetHack 5.0**
 - Trimhack now runs NetHack 5.0.1, the December 2026 update: security fixes, and many bug fixes (among them

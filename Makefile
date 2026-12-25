@@ -344,10 +344,21 @@ manual:
 manual-check:
 	python3 tools/manual.py --check
 
+# the manual's picture of the game menu, which shows the version: a new game, then START. Commit it with a new version
+SHOT := build/menu-shot
+menu-shot: desktop
+	rm -rf $(SHOT) && mkdir -p $(SHOT)
+	$(MAKE) gamedir DEST=$(SHOT)
+	cp build/desktop$(V)/$(APP) $(SHOT)/
+	echo "A START A A E A B B START wait:100 shot:menu" > $(SHOT)/play.txt
+	cd $(SHOT) && HOME=$$PWD NETHACKDIR=$$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy TRIMHACK_WINDOWED=1 \
+	   TRIMHACK_SCRIPT=play.txt timeout 60 ./$(APP)
+	python3 -c "from PIL import Image; Image.open('$(SHOT)/menu.bmp').convert('RGB').quantize(256).save('docs/manual/menu.png')"
+
 clean:
 	rm -rf build/obj-desktop* build/obj-device* build/desktop* build/device* build/lua-* build/sdl2 build/mux build/*.muxapp
 
 distclean:
 	rm -rf build
 
-.PHONY: version manual manual-check all desktop device run audiotest fendeep update-test update-game-test gamefiles gamedir gamedir-desktop package install clean distclean hostdata
+.PHONY: version manual manual-check menu-shot all desktop device run audiotest fendeep update-test update-game-test gamefiles gamedir gamedir-desktop package install clean distclean hostdata

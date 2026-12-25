@@ -3,7 +3,7 @@
 [NetHack 5.0](https://github.com/NetHack/NetHack) for the **TrimUI Brick, Brick Hammer and Brick Pro**
 under **MustardOS (muOS)**, played with the buttons alone: no keyboard needed.
 
-**Latest release:** [v0.6.1](../../releases/tag/v0.6.1) · [all releases](../../releases)
+**Latest release:** [v0.6.2](../../releases/tag/v0.6.2) · [all releases](../../releases)
 
 **Manual:** [docs/manual.md](docs/manual.md): every button, command and menu, sound and settings. Each release also has it
 as `Trimhack-Manual.pdf`.
@@ -184,7 +184,8 @@ Home/End = L2/R2, F1/F2, F9 = SELECT, F10 = START, and letters go straight to Ne
 ## Versions and releases
 
 The version is `TRIMHACK_VERSION` in [`src/version.h`](src/version.h) (`make version` prints it); the
-game menu's title and `log.txt` show it, and the package carries it in `VERSION`.
+game menu's title and `log.txt` show it, and the package carries it in `VERSION`. The manual has a picture of the
+game menu: `make menu-shot` (needs Pillow) takes it again for a new version.
 
 To release: set the new version in `src/version.h` and the **Latest release** line above, merge that, then push a tag `vX.Y.Z` (or create a release on GitHub, or run the **build** workflow by hand
 with `release_tag` filled in). CI builds the package **as the tag's version**, checks that the binary
