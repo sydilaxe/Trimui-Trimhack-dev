@@ -66,7 +66,8 @@ static Spark sparks[MAXSPARK];
 static int nsparks;
 static int fx_was[COLNO][ROWNO]; /* the effect last seen on each square */
 
-static float cam_x, cam_z, cam_dist;
+static float cam_x, cam_z, cam_dist, cam_turn, cam_tilt;
+static int facing; /* the nearest of the eight ways: 0 north, 1 north-east .. */
 static Uint32 last_t, last_sum;
 static int last_moving;
 static float glow[ROWNO][COLNO][3];
@@ -277,15 +278,20 @@ static int is_open(const V3Scene *s, int x, int y)
            && !(glyph_is_cmap(g) && glyph_to_cmap(g) == S_stone);
 }
 
-/* a wall between the viewer and a room is cut low, to see over */
+/* a wall between the viewer and a room is cut low, to see over: there is room just
+ * beyond it, the way the view faces. One that runs straight away from the viewer hides nothing */
 static float wall_top(const V3Scene *s, int x, int y)
 {
-    int c;
+    static const signed char ways[8][2] = {{0, -1}, {1, -1}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1}};
+    int c, i;
     if (x < 1 || x >= COLNO || y < 0 || y >= ROWNO || !is_wall(CELL(x, y)->glyph))
         return 0;
     c = glyph_to_cmap(CELL(x, y)->glyph);
-    if (c != S_vwall && (is_open(s, x, y - 1) || is_open(s, x - 1, y - 1) || is_open(s, x + 1, y - 1)))
-        return LOW_H;
+    if ((facing % 4 == 0 && c == S_vwall) || (facing % 4 == 2 && c == S_hwall))
+        return WALL_H;
+    for (i = facing + 7; i <= facing + 9; i++)
+        if (is_open(s, x + ways[i % 8][0], y + ways[i % 8][1]))
+            return LOW_H;
     return WALL_H;
 }
 
@@ -310,11 +316,13 @@ static void draw_wall3(const V3Scene *s, int x, int y, int seen)
     float h = wall_top(s, x, y), n, x1 = x + 1.f, z1 = y + 1.f;
     R3Surf sf = {r3_tex[R3T_WALL + k], R3_TS, R3_TS, 256, 0, 0, 0, 0};
     sf.seen = seen;
-    if ((n = wall_top(s, x, y + 1)) < h)
+    if (vw.eye[2] > z1 && (n = wall_top(s, x, y + 1)) < h)
         quad(&sf, x, h, z1, x, n, z1, x1, n, z1, x1, h, z1, 0, 1 - h, 1, 1 - n);
-    if (x + .5f < cam_x && (n = wall_top(s, x + 1, y)) < h)
+    if (vw.eye[2] < y && (n = wall_top(s, x, y - 1)) < h)
+        quad(&sf, x1, h, y, x1, n, y, x, n, y, x, h, y, 0, 1 - h, 1, 1 - n);
+    if (vw.eye[0] > x1 && (n = wall_top(s, x + 1, y)) < h)
         quad(&sf, x1, h, z1, x1, n, z1, x1, n, y, x1, h, y, 0, 1 - h, 1, 1 - n);
-    if (x + .5f > cam_x && (n = wall_top(s, x - 1, y)) < h)
+    if (vw.eye[0] < x && (n = wall_top(s, x - 1, y)) < h)
         quad(&sf, x, h, y, x, n, y, x, n, z1, x, h, z1, 0, 1 - h, 1, 1 - n);
     sf.tex = r3_tex[R3T_CAP + k];
     floor_quad(&sf, x, h, y, 1, x ^ y);
@@ -350,9 +358,10 @@ static void tile_surf(const V3Scene *s, int glyph, R3Surf *sf)
 /* a picture standing up, facing the viewer */
 static void board(const R3Surf *sf, float x, float y, float z, float w)
 {
-    float h = w * .5f, uy = vw.up[1] * w, uz = vw.up[2] * w;
+    float a = vw.rt[0] * w * .5f, b = vw.rt[2] * w * .5f, ux = vw.up[0] * w, uy = vw.up[1] * w, uz = vw.up[2] * w;
     if (sf->tex)
-        quad(sf, x - h, y + uy, z + uz, x - h, y, z, x + h, y, z, x + h, y + uy, z + uz, 0, 0, .999f, .999f);
+        quad(sf, x - a + ux, y + uy, z - b + uz, x - a, y, z - b, x + a, y, z + b, x + a + ux, y + uy, z + b + uz, 0, 0,
+             .999f, .999f);
 }
 
 static void ring(float x, float z, float r, Uint32 c, float y)
@@ -426,7 +435,8 @@ static Uint32 sum_up(const V3Scene *s)
     const unsigned char *p = (const unsigned char *) s->cells;
     Uint32 h = 2166136261u;
     size_t i;
-    int v[] = {s->fx, s->fy, s->zoom, s->cursor, s->cx, s->cy, s->w, s->h, u.ux, u.uy};
+    int v[] = {s->fx, s->fy, s->zoom, s->cursor, s->cx, s->cy, s->w, s->h, u.ux, u.uy,
+               (int) (s->turn * 1000), (int) (s->tilt * 1000)};
 #define MIX(b) (h = (h ^ (b)) * 16777619u)
     for (i = 0; i < sizeof(MapCell) * COLNO * ROWNO; i += 4)
         MIX(*(const Uint32 *) (p + i));
@@ -504,16 +514,18 @@ int v3d_draw(const V3Scene *s)
     /* the camera glides after the square it looks at */
     d = dists[s->zoom < 0 || s->zoom > 4 ? 1 : s->zoom];
     if (s->snap || !cam_dist || fabsf(tx - cam_x) + fabsf(tz - cam_z) > 14)
-        cam_x = tx, cam_z = tz, cam_dist = d;
+        cam_x = tx, cam_z = tz, cam_dist = d, cam_turn = s->turn, cam_tilt = s->tilt;
     else {
-        float k = 1 - expf(-dt / 90.f);
+        float a = turn(s->turn - cam_turn), k = 1 - expf(-dt / 90.f);
         cam_x += (tx - cam_x) * k, cam_z += (tz - cam_z) * k, cam_dist += (d - cam_dist) * k;
-        if (fabsf(tx - cam_x) + fabsf(tz - cam_z) + fabsf(d - cam_dist) > .02f)
+        cam_turn = turn(cam_turn + a * k), cam_tilt += (s->tilt - cam_tilt) * k;
+        if (fabsf(tx - cam_x) + fabsf(tz - cam_z) + fabsf(d - cam_dist) > .02f || fabsf(a) + fabsf(s->tilt - cam_tilt) > .004f)
             last_moving = 1;
         else
-            cam_x = tx, cam_z = tz, cam_dist = d;
+            cam_x = tx, cam_z = tz, cam_dist = d, cam_turn = s->turn, cam_tilt = s->tilt;
     }
-    r3_camera(&vw, cam_x, .2f, cam_z, cam_dist, .93f, vw.w * 1.3f);
+    r3_camera(&vw, cam_x, .2f, cam_z, cam_dist, cam_turn, cam_tilt, vw.w * 1.3f);
+    facing = (int) floorf(cam_turn / .785398f + 8.5f) % 8;
     r3_clear(&vw);
 
     /* light standing on each square */

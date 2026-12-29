@@ -19,8 +19,9 @@ CONTROLS
 
   Brick Pro:
   Right stick         Look around the map (the view moves; acting brings it back).
+                      In 3D: turn and tilt the view (hold B to look around).
   R3 (click right)    Overview: the whole level on the screen. Again to close.
-  L3 (click left)     Back to your hero.
+  L3 (click left)     Back to your hero (in 3D, facing north again).
   (On the Brick, "Map overview" is in the X popup's Game tab: put it on a button.)
 
   Prompts are lists you pick from. A direction prompt: d-pad, A = here,

@@ -62,7 +62,8 @@ typedef struct {
     float ox, oy, ok, os;
 } R3View;
 
-void r3_camera(R3View *v, float tx, float ty, float tz, float dist, float tilt, float foc);
+/* looks at a point from dist away: turn 0 faces north, a quarter turn east; tilt 0 is level, pi/2 straight down */
+void r3_camera(R3View *v, float tx, float ty, float tz, float dist, float turn, float tilt, float foc);
 void r3_clear(R3View *v);
 int r3_project(const R3View *v, const float p[3], float *sx, float *sy, float *iz);
 

@@ -17,6 +17,7 @@ typedef struct {
     int x, y, w, h;              /* where on the screen */
     int fx, fy;                  /* the square to look at */
     int zoom;                    /* 0 (far) .. 4 (near) */
+    float turn, tilt;            /* the way it faces (0 north, clockwise), and how far down it looks */
     int snap;                    /* a new level: nothing glides there */
     int cursor, cx, cy;          /* 0 none, 1 the hero's square, 2 picking a spot */
     const Uint32 *tiles;         /* the Lamplit sheet, for what has no model */

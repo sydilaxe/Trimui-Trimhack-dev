@@ -18,6 +18,7 @@
 #include "net.h"
 #include "safefile.h"
 #include "view3d.h"
+#include <math.h>
 
 #include <ctype.h>
 #include <dirent.h>
@@ -61,6 +62,9 @@ static int curs_x = 1, curs_y = 0;
 static int cam_x = 1, cam_y = 0;
 /* right stick panning (cells off the camera), and the whole-level overview */
 static int pan_x, pan_y;
+/* the 3D view's angle, on the right stick */
+#define TILT .93f
+static float view_turn, view_tilt = TILT;
 static boolean overview;
 static boolean show_cursor;
 static boolean gfx_up;
@@ -559,6 +563,7 @@ static void draw_map_3d(void)
         pan_y = max(0, min(ROWNO - 1, s.fy + pan_y)) - s.fy;
     s.fx += pan_x, s.fy += pan_y;
     s.zoom = tui_cfg.tzoom;
+    s.turn = view_turn, s.tilt = view_tilt;
     s.snap = view_snap;
     s.cursor = !show_cursor ? 0 : trimui_in_getpos ? 2 : 1;
     s.cx = curs_x, s.cy = curs_y;
@@ -567,6 +572,39 @@ static void draw_map_3d(void)
     view_snap = FALSE;
     if (v3d_draw(&s))
         fade_moving = TRUE;
+}
+
+/* the way the 3D view faces, to the nearest of eight: 0 north, 1 north-east .. */
+static int view_facing(void)
+{
+    if (tui_cfg.tiles != STYLE_3D || overview || !tiles_on())
+        return 0;
+    return (int) floorf(view_turn / .785398f + 8.5f) % 8;
+}
+
+/* the key for a pressed direction: in a turned 3D view, up is away from the player */
+static char dir_key(int dir)
+{
+    static const char dirkeys[8] = {'k', 'u', 'l', 'n', 'j', 'b', 'h', 'y'};
+        return dirkeys[(dir + view_facing()) % 8];
+}
+
+/* the right stick: slides the map about, or in 3D turns and tilts the view (with B held, slides it) */
+static void look_around(int dir)
+{
+    if (tui_cfg.tiles == STYLE_3D && !overview && tiles_on() && !tui_held(BI_B)) {
+        view_turn += tui_dx[dir] * .1f;
+        if (view_turn > 3.14159f)
+            view_turn -= 6.28318f;
+        if (view_turn < -3.14159f)
+            view_turn += 6.28318f;
+        view_tilt += tui_dy[dir] * .06f; /* up: towards the horizon */
+        view_tilt = view_tilt < .5f ? .5f : view_tilt > 1.45f ? 1.45f : view_tilt;
+        return;
+    }
+    dir = (dir + view_facing()) % 8;
+    pan_x += tui_dx[dir];
+    pan_y += tui_dy[dir];
 }
 
 static void draw_map(void)
@@ -766,10 +804,14 @@ static void draw_badges(void)
 
     if (!gfx_up || !program_state.in_moveloop || trimui_in_getpos)
         return;
-    if (overview || pan_x || pan_y) {
+    if (overview || pan_x || pan_y || view_facing()) {
+        static const char *const ways[8] = {"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"};
+        char face[48];
         const char *m = overview ? (pan_x || pan_y ? "Overview - L3: back to me" : "Overview - R3: close")
-                                 : "Looking around - L3: back to me";
-        int mw = tui_text_w(s, m) + 16;
+                                 : pan_x || pan_y ? "Looking around - L3: back to me" : face;
+        int mw;
+        snprintf(face, sizeof face, "Facing %s - L3: north", ways[view_facing()]);
+        mw = tui_text_w(s, m) + 16;
         tui_blend(6, y, mw, tui_line(s) + 4, COL_PANEL, 190);
         tui_text(14, y + 2, s, m, COL_TITLE);
     }
@@ -1467,7 +1509,8 @@ static void controls_help(void)
         "Y                Inventory (A on an item: use it)",
         "SELECT           Message log",
         "START / MENU     Game menu (save, zoom, tiles, sound, options)",
-        "Right stick      Look around the map (Brick Pro)",
+        "Right stick      Look around the map; in 3D, turn and tilt the",
+        "                 view (hold B to slide the map) (Brick Pro)",
         "R3 / L3          Whole-level overview / back to me (Brick Pro)",
         "",
         "Assigning buttons: open the command popup with X, move to",
@@ -2195,7 +2238,6 @@ static void message_log(void)
 }
 
 /* ------------------------------------------------------------------ key input */
-static const char dirkeys[8] = {'k', 'u', 'l', 'n', 'j', 'b', 'h', 'y'};
 
 static int get_key(void)
 {
@@ -2229,7 +2271,7 @@ static int get_key(void)
             return '\033';
         case TEV_DIR:
             show_cursor = FALSE;
-            k = dirkeys[ev.dir];
+            k = dir_key(ev.dir);
             if (tui_held(BI_B))
                 k = toupper(k); /* run, or in getpos: move 8 */
             return k;
@@ -2237,8 +2279,7 @@ static int get_key(void)
             show_cursor = FALSE;
             return ev.key;
         case TEV_PAN:
-            pan_x += tui_dx[ev.dir];
-            pan_y += tui_dy[ev.dir];
+            look_around(ev.dir);
             continue;
         case TEV_BTN:
             break;
@@ -2271,6 +2312,7 @@ static int get_key(void)
             continue;
         case BI_L3:
             pan_x = pan_y = 0;
+            view_turn = 0, view_tilt = TILT;
             continue;
         case BI_A: {
             char c;
@@ -2346,7 +2388,7 @@ static char ask_direction(const char *query)
         if (ev.type == TEV_QUIT)
             return '\033';
         if (ev.type == TEV_DIR)
-            return dirkeys[ev.dir];
+            return dir_key(ev.dir);
         if (ev.type == TEV_KEY)
             return (char) ev.key;
         if (ev.type == TEV_BTN)

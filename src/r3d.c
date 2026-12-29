@@ -222,14 +222,14 @@ void r3_textures(void)
 }
 
 /* ------------------------------------------------------------------ camera */
-void r3_camera(R3View *v, float tx, float ty, float tz, float dist, float tilt, float foc)
+void r3_camera(R3View *v, float tx, float ty, float tz, float dist, float turn, float tilt, float foc)
 {
-    float s = sinf(tilt), c = cosf(tilt);
+    float s = sinf(tilt), c = cosf(tilt), fx = sinf(turn), fz = -cosf(turn);
     v->oblique = 0;
-    v->eye[0] = tx, v->eye[1] = ty + dist * s, v->eye[2] = tz + dist * c;
-    v->rt[0] = 1, v->rt[1] = 0, v->rt[2] = 0;
-    v->up[0] = 0, v->up[1] = c, v->up[2] = -s;
-    v->fw[0] = 0, v->fw[1] = -s, v->fw[2] = -c;
+    v->eye[0] = tx - fx * dist * c, v->eye[1] = ty + dist * s, v->eye[2] = tz - fz * dist * c;
+    v->rt[0] = -fz, v->rt[1] = 0, v->rt[2] = fx;
+    v->up[0] = fx * s, v->up[1] = c, v->up[2] = fz * s;
+    v->fw[0] = fx * c, v->fw[1] = -s, v->fw[2] = fz * c;
     v->foc = foc;
     v->cx = v->w * .5f;
     v->cy = v->h * .5f;
@@ -251,12 +251,12 @@ int r3_project(const R3View *v, const float p[3], float *sx, float *sy, float *i
         return 1;
     }
     d[0] = p[0] - v->eye[0], d[1] = p[1] - v->eye[1], d[2] = p[2] - v->eye[2];
-    z = d[1] * v->fw[1] + d[2] * v->fw[2];
+    z = d[0] * v->fw[0] + d[1] * v->fw[1] + d[2] * v->fw[2];
     if (z < NEAR_)
         return 0;
     *iz = 1.f / z;
-    *sx = v->cx + d[0] * v->foc * *iz;
-    *sy = v->cy - (d[1] * v->up[1] + d[2] * v->up[2]) * v->foc * *iz;
+    *sx = v->cx + (d[0] * v->rt[0] + d[2] * v->rt[2]) * v->foc * *iz;
+    *sy = v->cy - (d[0] * v->up[0] + d[1] * v->up[1] + d[2] * v->up[2]) * v->foc * *iz;
     return 1;
 }
 
@@ -553,7 +553,8 @@ void r3_shade(const R3View *v, const R3Light *l, uint32_t *out)
             uint32_t c = 0xFF000000u;
             if (p->iz > 0) {
                 float d = 1.f / p->iz, a = (x + .5f - v->cx) * d / v->foc, b = (v->cy - y - .5f) * d / v->foc;
-                float wx = v->eye[0] + a, wy = v->eye[1] + b * v->up[1] + d * v->fw[1], wz = v->eye[2] + b * v->up[2] + d * v->fw[2];
+                float wx = v->eye[0] + a * v->rt[0] + b * v->up[0] + d * v->fw[0], wy = v->eye[1] + b * v->up[1] + d * v->fw[1],
+                      wz = v->eye[2] + a * v->rt[2] + b * v->up[2] + d * v->fw[2];
                 float nx = p->n[0] / 127.f, ny = p->n[1] / 127.f, nz = p->n[2] / 127.f;
                 float seen = p->seen / 255.f, L[3], sky = .62f + .3f * ny + .16f * nz - .1f * nx;
                 uint32_t fl = p->c >> 24;
