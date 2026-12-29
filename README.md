@@ -3,7 +3,7 @@
 [NetHack 5.0](https://github.com/NetHack/NetHack) for the **TrimUI Brick, Brick Hammer and Brick Pro**
 under **MustardOS (muOS)**, played with the buttons alone: no keyboard needed.
 
-**Latest release:** [v0.6.2](../../releases/tag/v0.6.2) · [all releases](../../releases)
+**Latest release:** [v0.7.0](../../releases/tag/v0.7.0) · [all releases](../../releases)
 
 **Manual:** [docs/manual.md](docs/manual.md): every button, command and menu, sound and settings. Each release also has it
 as `Trimhack-Manual.pdf`.

@@ -8,9 +8,14 @@ Copy `Trimhack-mustardos.muxapp` into the `ARCHIVE` folder of the first SD card,
 version keeps your saved games, scores, `.nethackrc` and button choices (`trimhack.cfg`). From this
 version on, Trimhack can also update itself over Wi-Fi.
 
+**New in 0.7.0: 3D**
+- Trimhack asks at the start how you want to play: Traditional, or 3D. 3D is the same NetHack 5.0 game and the
+  same saves, drawn as a lit dungeon: your lamp, shadows, and spells that light the walls.
+- Lamplit, a new flat map style, is drawn from the same models (START → Map style).
+- The models are from Super-duper NetHack by Trailmarks HQ, changed for Trimhack.
+
 **A manual**
 - `Trimhack-Manual.pdf`, attached below: every button and command, prompts, the game menu, sound, files and settings.
-- 0.6.2 is 0.6.1 with the manual's picture of the game menu brought up to date. The game itself is the same.
 
 **NetHack 5.0**
 - Trimhack now runs NetHack 5.0.1, the December 2026 update: security fixes, and many bug fixes (among them
@@ -30,12 +35,6 @@ version on, Trimhack can also update itself over Wi-Fi.
 - Trimhack's own painted tileset, a third map style next to NetHack's tiles and text (START → Map style;
   remembered). Terrain, traps, effects, every object and every monster painted, the inventory and the
   character page included.
-
-**3D**
-- Trimhack asks at the start how you want to play: Traditional, or 3D. 3D is the same NetHack 5.0 game and the
-  same saves, drawn as a lit dungeon: your lamp, shadows, and spells that light the walls.
-- Lamplit, a new flat map style, is drawn from the same models (START → Map style).
-- The models are from Super-duper NetHack by Trailmarks HQ, changed for Trimhack.
 
 **Fade to dark**
 - What you remember but can't see right now is drawn darker, and squares fade smoothly as they leave
