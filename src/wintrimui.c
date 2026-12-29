@@ -208,8 +208,17 @@ static Tileset *load_tileset(int style)
     return ts->px ? ts : NULL;
 }
 
+/* before a style that isn't loaded yet: Lamplit and 3D take a moment */
+static void loading_screen(int style)
+{
+    const Tileset *ts = style == STYLE_3D ? &tilesets[STYLE_LAMPLIT] : &tilesets[style];
+    if (ts->size > 32 && !ts->px && !ts->tried && v3d_there())
+        tui_loading();
+}
+
 static void load_tiles(void)
 {
+    loading_screen(tui_cfg.tiles);
     /* the chosen style now; the others when switched to */
     if (tui_cfg.tiles > 0 && !load_tileset(tui_cfg.tiles))
         tui_cfg.tiles = load_tileset(1) ? 1 : 0;
@@ -328,6 +337,7 @@ static void next_map_style(void)
     int i, s = tui_cfg.tiles;
     for (i = 0; i < NSTYLES; i++) {
         s = (s + 1) % NSTYLES;
+        loading_screen(s);
         if (s == 0 || load_tileset(s))
             break;
     }

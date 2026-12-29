@@ -393,6 +393,13 @@ static void draw_loading(void)
     tui_text((tui_W - tui_text_w(small, "LOADING...")) / 2, y + big * 2, small, "LOADING...", COL_DIM);
 }
 
+/* the loading screen, now */
+void tui_loading(void)
+{
+    draw_loading();
+    present_now();
+}
+
 int tui_gfx_init(void)
 {
     SDL_DisplayMode dm;
@@ -419,8 +426,7 @@ int tui_gfx_init(void)
         return 0;
     }
     make_screen(1);
-    draw_loading();
-    present_now();
+    tui_loading();
     opened_at = SDL_GetTicks();
     fprintf(stderr, "trimhack: screen %dx%d\n", tui_W, tui_H);
     return 1;

@@ -31,6 +31,7 @@ extern int tui_W, tui_H; /* the screen, 1024x768 on the Brick */
 extern Uint32 *tui_px;   /* the canvas, ARGB8888, tui_W per row */
 
 int tui_gfx_init(void);
+void tui_loading(void);     /* the loading screen, shown at once */
 void tui_gfx_quit(void);
 void tui_present(void);     /* canvas to the screen */
 int tui_gfx_tick(void);     /* timed screen work; ms until the next, or -1 */
