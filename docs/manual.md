@@ -58,9 +58,9 @@ are. The top-right corner says what **A** does where you stand.
 | **SELECT** | message log | |
 | **START** | game menu | done |
 | **MENU** | game menu | back |
-| **Right stick** (Brick Pro) | look around the map | |
+| **Right stick** (Brick Pro) | look around the map; in 3D, turn and tilt the view | |
 | **R3** (Brick Pro) | the whole level, and back | |
-| **L3** (Brick Pro) | back to your hero | |
+| **L3** (Brick Pro) | back to your hero, facing north | |
 
 \* At first. These six are yours to change: see the next section.
 
@@ -260,8 +260,12 @@ attributes and **Y** your conduct.
 You carry a lamp. Lit rooms glow, dark ones show only what it reaches, and what you remember but can't see is dim and
 blue. Lava, spells and explosions throw their own light. Walls on the near side of a room are cut low so you can see in.
 
-Every button does what it does on the flat map. The right stick looks around, and **Map zoom** brings the view closer. The
-overview (**R3**) stays flat. Your pet has a pink frame.
+**On a Brick Pro**, the right stick turns the view left and right, and tilts it up and down. Up on the d-pad or left stick
+is always away from you, whichever way you face, and the top-left corner says which way that is. **L3** faces north again.
+Hold **B** with the right stick to slide the map instead.
+
+Every other button does what it does on the flat map, and **Map zoom** brings the view closer. The overview (**R3**) stays
+flat, with north at the top. Your pet has a pink frame.
 
 ## Sound
 

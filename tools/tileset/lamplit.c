@@ -84,7 +84,7 @@ static void draw_thing(uint32_t *t, const R3Model *m, int kind, int color)
         if (kind == 'M')
             in.tint = (int) nhc[color & 15], in.tintk = .22f; /* its colour tells one from another */
     }
-    r3_camera(&v, 0, 0, 0, 60, .62f, 60.f * T * SS);
+    r3_camera(&v, 0, 0, 0, 60, 0, .62f, 60.f * T * SS);
     place(m, &in);
     for (i = 0; i < m->nv; i++) {
         float sx, sy, iz;

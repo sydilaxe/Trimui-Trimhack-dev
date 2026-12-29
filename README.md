@@ -34,7 +34,7 @@ Trimhack is a new NetHack window port (`trimui`, in [`src/`](src)) drawn with SD
   and picking things up, and a **cave ambience made live** that changes with the place (below). NetHack
   5.0 also names its own sounds as they happen (pets barking and mewing, splashes, breaking glass,
   explosions, falling rock, thunder, laughter, hissing), and Trimhack plays those too.
-- **Brick Pro:** the right stick looks around the map, R3 shows the whole level, L3 comes back.
+- **Brick Pro:** the right stick looks around the map (in 3D it turns and tilts the view), R3 shows the whole level, L3 comes back.
 - **Five save slots.** The start screen lists each slot's hero (name, race and role, experience level,
   where, turn); A plays a slot, X deletes its game. The game saves itself if MustardOS closes it.
 
@@ -51,7 +51,7 @@ Trimhack is a new NetHack window port (`trimui`, in [`src/`](src)) drawn with SD
 | L1 R1 L2 R2 F1 F2 | your commands (fire, apply, travel, cast, zoom, message log at first) | page up / down |
 | SELECT | message log | |
 | START / MENU | game menu | done (multi-pick) |
-| Right stick (Pro) | look around the map | |
+| Right stick (Pro) | look around the map; in 3D, turn and tilt the view (with B held: look around) | |
 | R3 / L3 (Pro) | whole-level overview / back to the hero | |
 
 Picking a spot on the map (travel `_`, look `;`): the d-pad moves the cursor, A picks, B cancels,

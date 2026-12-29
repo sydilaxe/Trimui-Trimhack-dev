@@ -178,6 +178,19 @@ jobs:
           grep -q "3D: [0-9]* models" ../play6.log
           grep -q "^3d: " ../play6.log
           grep -q "^mapstyle=4" trimhack.cfg && grep -q "^flatstyle=2" trimhack.cfg
+          # the right stick turns the view: the picture changes, and L3 brings it back north
+          E=$(printf 'pan:E wait:20 %.0s' $(seq 16)); W=$(printf 'wait:100 %.0s' $(seq 8))
+          run "A A A $W shot:$s/15-north $E $W shot:$s/16-east L3 $W shot:$s/17-north-again"
+          python3 - <<'PY'
+          from PIL import Image, ImageChops
+          n, e, b = (Image.open('../shots/%s.bmp' % f).convert('RGB').crop((0, 120, 1024, 690))
+                     for f in ('15-north', '16-east', '17-north-again'))
+          def far(p, q):
+              d = ImageChops.difference(p, q).convert('L')
+              return sum(1 for v in d.getdata() if v > 24) / (d.width * d.height)
+          print("turned %.3f, back %.3f" % (far(n, e), far(n, b)))
+          assert far(n, e) > .03 and far(n, b) < far(n, e) / 4
+          PY
           # asked again, 3D is the one offered; Traditional goes back to the flat style used before
           run "W A A A wait:200 shot:$s/14-flat-again"
           grep -q "^mapstyle=2" trimhack.cfg
@@ -189,7 +202,7 @@ jobs:
           print("3D: %.0f%% of the map drawn" % (lit * 100))
           assert lit > .04
           PY
-          for n in 11-3d 12-3d-overview 13-3d-near 14-flat-again; do test -s $s/$n.bmp; done
+          for n in 11-3d 12-3d-overview 13-3d-near 14-flat-again 15-north 16-east 17-north-again; do test -s $s/$n.bmp; done
       - name: Self-update against a local fake GitHub (the updater, then from inside the game)
         run: |
           make update-test
