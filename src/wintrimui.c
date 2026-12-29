@@ -17,6 +17,7 @@
 #include "update.h"
 #include "net.h"
 #include "safefile.h"
+#include "view3d.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -45,10 +46,7 @@ typedef struct {
 } TWin;
 static TWin wins[MAXWIN];
 
-typedef struct {
-    int glyph, bkglyph, ch, color;
-    unsigned special;
-} Cell;
+typedef MapCell Cell; /* view3d.h */
 static Cell mapc[COLNO][ROWNO];
 /* fade to dark: each square's brightness (FADE_LIT in sight), easing towards
  * its target; fade_moving while any square is still on its way */
@@ -57,6 +55,7 @@ static Cell mapc[COLNO][ROWNO];
 #define FADE_MS 260
 static unsigned char fade_lvl[COLNO][ROWNO];
 static boolean fade_moving, fade_snap = TRUE;
+static boolean view_snap = TRUE; /* the 3D view: a new level, nothing glides */
 static Uint32 fade_at;
 static int curs_x = 1, curs_y = 0;
 static int cam_x = 1, cam_y = 0;
@@ -86,21 +85,35 @@ static long st_raw_hp = 1, st_raw_hpmax = 1;
 static int kq[128], kq_h, kq_t;
 static const char *pending_ext;
 
-/* tiles: the map styles are text (0), NetHack's tiles (1) and Fendeep (2),
- * Trimhack's painted set. Fendeep is 32x32 and keyed: magenta is see-through,
- * so objects and monsters are drawn over the floor under them. */
+/* tiles: the map styles are text (0), NetHack's tiles (1), Fendeep (2),
+ * Trimhack's painted set, and Lamplit (3), drawn from Super-duper NetHack's 3D
+ * models. The last two are keyed: magenta is see-through, so objects and
+ * monsters are drawn over the floor under them. The 3D view (4, view3d.c)
+ * draws the map itself; its menus, overview and pictures use Lamplit's tiles. */
 typedef struct {
     const char *file, *name;
     int size, keyed;
     Uint32 *px;
     int w, h, per_row, n, tried;
+    /* tiles bigger than 32: shrunk ones, made as they are needed (two sizes:
+     * the map's and the menus') */
+    struct {
+        int size;
+        Uint32 *px;
+        unsigned char *done;
+        Uint32 used;
+    } small[2];
 } Tileset;
-static Tileset tilesets[3] = {
+#define STYLE_LAMPLIT 3
+#define STYLE_3D 4
+static Tileset tilesets[] = {
     {NULL, "Text", 0, 0},
     {"nhtiles.bmp", "NetHack tiles", 16, 0},
     {"fendeep.bmp", "Fendeep", 32, 1},
+    {"lamplit.bmp", "Lamplit", 64, 1},
+    {"lamplit.bmp", "3D", 64, 1},
 };
-#define NSTYLES 3
+#define NSTYLES 5
 #define TILE_KEY 0xFF00FFu
 static const int tile_cells[] = {24, 32, 40, 48, 64};
 #define NTZOOM 5
@@ -163,6 +176,11 @@ static Tileset *load_tileset(int style)
 
     if (style <= 0 || style >= NSTYLES)
         return NULL;
+    if (style == STYLE_3D) {
+        if (!v3d_ready())
+            return NULL;
+        style = STYLE_LAMPLIT;
+    }
     ts = &tilesets[style];
     if (ts->px || ts->tried)
         return ts->px ? ts : NULL;
@@ -190,8 +208,17 @@ static Tileset *load_tileset(int style)
     return ts->px ? ts : NULL;
 }
 
+/* before a style that isn't loaded yet: Lamplit and 3D take a moment */
+static void loading_screen(int style)
+{
+    const Tileset *ts = style == STYLE_3D ? &tilesets[STYLE_LAMPLIT] : &tilesets[style];
+    if (ts->size > 32 && !ts->px && !ts->tried && v3d_there())
+        tui_loading();
+}
+
 static void load_tiles(void)
 {
+    loading_screen(tui_cfg.tiles);
     /* the chosen style now; the others when switched to */
     if (tui_cfg.tiles > 0 && !load_tileset(tui_cfg.tiles))
         tui_cfg.tiles = load_tileset(1) ? 1 : 0;
@@ -208,12 +235,61 @@ static boolean tiles_on(void)
     return cur_tiles() != NULL;
 }
 
-/* nearest-neighbour scaled tile; a keyed set leaves its magenta out */
+/* a big tile shrunk to size, each point the average of those it covers */
+static const Uint32 *shrunk(Tileset *ts, int t, int size)
+{
+    static Uint32 uses;
+    int k = ts->small[0].size == size ? 0 : ts->small[1].size == size ? 1 : -1, x, y, i, j, T = ts->size;
+    Uint32 *d;
+
+    if (k < 0) {
+        k = ts->small[0].used <= ts->small[1].used ? 0 : 1;
+        free(ts->small[k].px), free(ts->small[k].done);
+        ts->small[k].px = (Uint32 *) malloc((size_t) ts->n * size * size * 4);
+        ts->small[k].done = (unsigned char *) calloc(ts->n, 1);
+        ts->small[k].size = ts->small[k].px && ts->small[k].done ? size : 0;
+        if (!ts->small[k].size)
+            return NULL;
+    }
+    ts->small[k].used = ++uses;
+    d = ts->small[k].px + (size_t) t * size * size;
+    if (ts->small[k].done[t])
+        return d;
+    ts->small[k].done[t] = 1;
+    for (y = 0; y < size; y++)
+        for (x = 0; x < size; x++) {
+            int x0 = x * T / size, x1 = ((x + 1) * T + size - 1) / size, y0 = y * T / size,
+                y1 = ((y + 1) * T + size - 1) / size, r = 0, g = 0, b = 0, n = 0;
+            for (j = y0; j < y1; j++)
+                for (i = x0; i < x1; i++) {
+                    Uint32 v = ts->px[((t / ts->per_row) * T + j) * ts->w + (t % ts->per_row) * T + i];
+                    if (ts->keyed && (v & 0xFFFFFFu) == TILE_KEY)
+                        continue;
+                    r += v >> 16 & 255, g += v >> 8 & 255, b += v & 255, n++;
+                }
+            d[y * size + x] = n * 2 >= (x1 - x0) * (y1 - y0) ? TUI_RGB(r / n, g / n, b / n) : 0xFF000000u | TILE_KEY;
+        }
+    return d;
+}
+
+/* a tile at a size (nearest-neighbour, or shrunk smoothly from a big one); a
+ * keyed set leaves its magenta out */
 static void draw_tile_in(Tileset *ts, int t, int x, int y, int size)
 {
     int tx, ty, i, j, T = ts->size;
+    const Uint32 *sm;
     if (t < 0 || t >= ts->n)
         return;
+    if (T > 32 && size < T && size > 0 && (sm = shrunk(ts, t, size)) != 0) {
+        for (j = 0; j < size; j++)
+            for (i = 0; i < size; i++) {
+                Uint32 v = sm[j * size + i];
+                if (x + i >= 0 && x + i < tui_W && y + j >= 0 && y + j < tui_H
+                    && !(ts->keyed && (v & 0xFFFFFFu) == TILE_KEY))
+                    tui_px[(y + j) * tui_W + x + i] = v;
+            }
+        return;
+    }
     tx = (t % ts->per_row) * T;
     ty = (t / ts->per_row) * T;
     for (j = 0; j < size; j++) {
@@ -261,10 +337,14 @@ static void next_map_style(void)
     int i, s = tui_cfg.tiles;
     for (i = 0; i < NSTYLES; i++) {
         s = (s + 1) % NSTYLES;
+        loading_screen(s);
         if (s == 0 || load_tileset(s))
             break;
     }
     tui_cfg.tiles = s;
+    if (s != STYLE_3D)
+        tui_cfg.flat = s;
+    view_snap = TRUE;
     tui_cfg_save();
     tui_toast(tilesets[s].name);
 }
@@ -418,8 +498,8 @@ static boolean fade_seen(int x, int y, const Cell *c)
     return NH_viz_array && NH_viz_array[y] && cansee(x, y);
 }
 
-/* darkens a drawn square by how far it has faded */
-static void fade_cell(int x, int y, const Cell *c, int px, int py, int cw, int ch, int step)
+/* moves a square's brightness on by a step, and gives it */
+static int fade_on(int x, int y, const Cell *c, int step)
 {
     int target = (!tui_cfg.fade || fade_seen(x, y, c)) ? FADE_LIT : FADE_DARK, l = fade_lvl[x][y];
     if (l == 0)
@@ -431,8 +511,62 @@ static void fade_cell(int x, int y, const Cell *c, int px, int py, int cw, int c
     fade_lvl[x][y] = (unsigned char) l;
     if (l != target)
         fade_moving = TRUE;
+    return l;
+}
+
+/* darkens a drawn square by how far it has faded */
+static void fade_cell(int x, int y, const Cell *c, int px, int py, int cw, int ch, int step)
+{
+    int l = fade_on(x, y, c, step);
     if (l < FADE_LIT)
         tui_blend(px, py, cw, ch, 0, FADE_LIT - l);
+}
+
+/* how far the squares' brightness moves since the last picture */
+static int next_fade_step(void)
+{
+    Uint32 now = SDL_GetTicks();
+    int step = fade_snap ? FADE_LIT : (int) ((now - fade_at) * (FADE_LIT - FADE_DARK) / FADE_MS);
+    if (step < 1)
+        step = 1;
+    fade_at = now;
+    fade_snap = FALSE;
+    fade_moving = FALSE;
+    return step;
+}
+
+/* the 3D view (view3d.c) of what the flat map would show */
+static void draw_map_3d(void)
+{
+    V3Scene s;
+    Tileset *ts = cur_tiles();
+    int x, y, step = next_fade_step();
+
+    for (x = 1; x < COLNO; x++)
+        for (y = 0; y < ROWNO; y++)
+            (void) fade_on(x, y, &mapc[x][y], step);
+    memset(&s, 0, sizeof s);
+    s.cells = &mapc[0][0];
+    s.fade = &fade_lvl[0][0];
+    s.fade_dark = FADE_DARK, s.fade_lit = FADE_LIT;
+    s.y = msg_h(), s.w = tui_W, s.h = tui_H - msg_h() - st_h();
+    s.fx = u.ux, s.fy = u.uy;
+    if (trimui_in_getpos && isok(curs_x, curs_y))
+        s.fx = curs_x, s.fy = curs_y;
+    if (pan_x) /* no further than the map (the hero may be off it: between levels) */
+        pan_x = max(1, min(COLNO - 1, s.fx + pan_x)) - s.fx;
+    if (pan_y)
+        pan_y = max(0, min(ROWNO - 1, s.fy + pan_y)) - s.fy;
+    s.fx += pan_x, s.fy += pan_y;
+    s.zoom = tui_cfg.tzoom;
+    s.snap = view_snap;
+    s.cursor = !show_cursor ? 0 : trimui_in_getpos ? 2 : 1;
+    s.cx = curs_x, s.cy = curs_y;
+    if (ts)
+        s.tiles = ts->px, s.tw = ts->size, s.tstride = ts->w, s.tper_row = ts->per_row, s.tn = ts->n;
+    view_snap = FALSE;
+    if (v3d_draw(&s))
+        fade_moving = TRUE;
 }
 
 static void draw_map(void)
@@ -440,6 +574,10 @@ static void draw_map(void)
     int cw, ch, ay = msg_h(), ah = tui_H - msg_h() - st_h(), cols, rows, ox, oy, x, y, size, fade_step;
     boolean tl = tiles_on();
 
+    if (tui_cfg.tiles == STYLE_3D && tl && !overview) {
+        draw_map_3d();
+        return;
+    }
     cell_size(&cw, &ch);
     cols = tui_W / cw;
     rows = ah / ch;
@@ -471,15 +609,7 @@ static void draw_map(void)
     ox = (tui_W - cols * cw) / 2;
     oy = ay + (ah - rows * ch) / 2;
     size = tui_size_for_cell(cw, ch);
-    {
-        Uint32 now = SDL_GetTicks();
-        fade_step = fade_snap ? FADE_LIT : (int) ((now - fade_at) * (FADE_LIT - FADE_DARK) / FADE_MS);
-        if (fade_step < 1)
-            fade_step = 1;
-        fade_at = now;
-        fade_snap = FALSE;
-        fade_moving = FALSE;
-    }
+    fade_step = next_fade_step();
     for (y = 0; y < rows; y++)
         for (x = 0; x < cols; x++) {
             int mx = cam_x + x, my = cam_y + y, px = ox + x * cw, py = oy + y * ch, segs;
@@ -949,6 +1079,7 @@ static void trimui_clear_nhwindow(winid win)
         /* a new level (or a full redraw): squares start at their brightness */
         memset(fade_lvl, 0, sizeof fade_lvl);
         fade_snap = TRUE;
+        view_snap = TRUE;
         break;
     }
     case NHW_MESSAGE:
@@ -2647,7 +2778,6 @@ static void trimui_init_nhwindows(int *argcp, char **argv)
         nh_terminate(EXIT_FAILURE);
     }
     tui_input_init();
-    load_tiles();
     tui_audio_init();
     update_init();
     gfx_up = TRUE;
@@ -2836,6 +2966,28 @@ static int slots_custom(TuiList *L, const Tev *ev)
     return TL_HANDLED;
 }
 
+/* "How do you want to play?", once each time Trimhack starts: the flat map, in
+ * the style last used, or the 3D view. START > Map style changes it any time. */
+static void ask_view(void)
+{
+    static const char *const labels[] = {"Traditional", "3D"};
+    int r;
+
+    if (!v3d_there()) { /* nothing to ask */
+        if (tui_cfg.tiles == STYLE_3D)
+            tui_cfg.tiles = tui_cfg.flat;
+        load_tiles();
+        return;
+    }
+    r = tui_choice("How do you want to play?", labels, "t3", 2, tui_cfg.tiles == STYLE_3D);
+    tui_input_flush();
+    if (r >= 0) {
+        tui_cfg.tiles = r ? STYLE_3D : tui_cfg.flat;
+        tui_cfg_save();
+    }
+    load_tiles();
+}
+
 static void trimui_askname(void)
 {
     SlotInfo si[NSLOTS];
@@ -2847,6 +2999,7 @@ static void trimui_askname(void)
     TuiList L;
     int i, r, cur = 0;
 
+    ask_view();
 again:
     memset(items, 0, sizeof items);
     for (i = 0; i < NSLOTS; i++) {

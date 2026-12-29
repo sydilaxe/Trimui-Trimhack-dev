@@ -38,6 +38,10 @@ NH       := build/nethack
 endif
 # the Fendeep tiles for this NetHack's tile list
 FENDEEP_BMP := build/fendeep-nh$(NHV).bmp
+# Lamplit and the 3D view, from Super-duper NetHack's models: NetHack 5.0 only
+ifeq ($(NHV),5)
+LAMPLIT  := build/lamplit-nh5.bmp build/lamplit-nh5.3d
+endif
 ZIG      ?= $(shell command -v zig 2>/dev/null || echo python3 -m ziglang)
 ZTARGET  := aarch64-linux-gnu.2.28
 CPU      := cortex_a53
@@ -292,13 +296,37 @@ build/fendeep-nh$(NHV).bmp: build/tiledata-nh$(NHV).txt $(wildcard tools/tileset
 
 fendeep: build/fendeep-nh$(NHV).bmp
 
+# Super-duper NetHack's models (package/superduper), packed for NetHack's tile list: the 3D view's file,
+# and Lamplit's tiles drawn from them on this machine (tools/tileset/lamplit.c)
+build/lamplit-nh5.3d: build/tiledata-nh5.txt package/superduper/models.sdm.gz tools/tileset/lamplit.py tools/tileset/tilenames.py
+	python3 tools/tileset/lamplit.py $(NH) $< package/superduper/models.sdm.gz $@.tmp build/lamplit-nh5.txt
+	mv $@.tmp $@
+build/lamplit: tools/tileset/lamplit.c src/r3d.c src/r3d.h
+	$(CC) -O2 -o $@ $< -lm
+build/lamplit-nh5.bmp: build/lamplit build/lamplit-nh5.3d build/fendeep-nh5.bmp
+	build/lamplit build/lamplit-nh5.3d build/lamplit-nh5.txt build/fendeep-nh5.bmp $@.tmp
+	mv $@.tmp $@
+
+lamplit: $(LAMPLIT)
+
+# the models again, from a checkout of Super-duper NetHack (tools/superduper/README.md)
+superduper-models: build/tiledata-nh5.txt
+	@test -n "$(SUPERDUPER)" || (echo "usage: make superduper-models SUPERDUPER=/path/to/super-duper-nethack" && exit 1)
+	python3 tools/superduper/list.py $(NH) $< > build/superduper-list.json
+	node tools/superduper/export.js "$(SUPERDUPER)/game/web" build/superduper-list.json package/superduper/models.sdm.gz
+
 # DEST gets the game's read-only files (data, config, font, tiles, sounds, ambience)
-gamefiles: $(FENDEEP_BMP)
+gamefiles: $(FENDEEP_BMP) $(LAMPLIT)
 	@test -n "$(DEST)" || (echo "usage: make gamefiles DEST=dir" && exit 1)
 	mkdir -p $(DEST)/sounds $(DEST)/ambience
 	cp package/sounds/*.wav package/sounds/CREDITS.txt package/sounds.txt $(DEST)/sounds/
 	cp package/ambience/*.ogg $(DEST)/ambience/
 	cp $(FENDEEP_BMP) $(DEST)/fendeep.bmp
+ifeq ($(NHV),5)
+	cp build/lamplit-nh5.bmp $(DEST)/lamplit.bmp
+	cp build/lamplit-nh5.3d $(DEST)/lamplit.3d
+	cp package/superduper/LICENSE.txt $(DEST)/SuperDuper-LICENSE.txt
+endif
 	cp $(NH)/dat/nhdat $(NH)/dat/nhtiles.bmp $(addprefix $(NH)/dat/,$(DATNODLB)) $(DEST)/
 	cp package/sysconf package/DejaVuSansMono.ttf package/DejaVu-LICENSE.txt package/cacert.pem $(DEST)/
 	cp package/nethackrc $(DEST)/nethackrc.default
@@ -350,7 +378,7 @@ menu-shot: desktop
 	rm -rf $(SHOT) && mkdir -p $(SHOT)
 	$(MAKE) gamedir DEST=$(SHOT)
 	cp build/desktop$(V)/$(APP) $(SHOT)/
-	echo "A START A A E A B B START wait:100 shot:menu" > $(SHOT)/play.txt
+	echo "A A START A A E A B B START wait:100 shot:menu" > $(SHOT)/play.txt
 	cd $(SHOT) && HOME=$$PWD NETHACKDIR=$$PWD SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy TRIMHACK_WINDOWED=1 \
 	   TRIMHACK_SCRIPT=play.txt timeout 60 ./$(APP)
 	python3 -c "from PIL import Image; Image.open('$(SHOT)/menu.bmp').convert('RGB').quantize(256).save('docs/manual/menu.png')"
@@ -361,4 +389,4 @@ clean:
 distclean:
 	rm -rf build
 
-.PHONY: version manual manual-check menu-shot all desktop device run audiotest fendeep update-test update-game-test gamefiles gamedir gamedir-desktop package install clean distclean hostdata
+.PHONY: version manual manual-check menu-shot all desktop device run audiotest fendeep lamplit superduper-models update-test update-game-test gamefiles gamedir gamedir-desktop package install clean distclean hostdata

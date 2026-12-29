@@ -31,6 +31,7 @@ extern int tui_W, tui_H; /* the screen, 1024x768 on the Brick */
 extern Uint32 *tui_px;   /* the canvas, ARGB8888, tui_W per row */
 
 int tui_gfx_init(void);
+void tui_loading(void);     /* the loading screen, shown at once */
 void tui_gfx_quit(void);
 void tui_present(void);     /* canvas to the screen */
 int tui_gfx_tick(void);     /* timed screen work; ms until the next, or -1 */
@@ -80,7 +81,8 @@ extern const int tui_hk_button[HK_COUNT];
 typedef struct {
     char hotkey[HK_COUNT][24]; /* command ids */
     int zoom;                  /* text: index into the zoom table */
-    int tiles;                 /* map style: 0 text, 1 NetHack tiles, 2 Fendeep */
+    int tiles;                 /* map style: 0 text, 1 NetHack tiles, 2 Fendeep, 3 Lamplit, 4 3D */
+    int flat;                  /* the flat style last used (0..3): "Traditional" */
     int tzoom;                 /* tiles: zoom step */
     int boxwalls;              /* line-drawing walls */
     int fade;                  /* what is out of sight fades to dark */

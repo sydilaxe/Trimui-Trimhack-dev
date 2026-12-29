@@ -23,6 +23,10 @@ options, button choices and volumes.
 
 ![The save slots](manual/slots.png)
 
+Trimhack first asks how you want to play: **Traditional**, the flat map from above, or **3D**, the same game as a lit
+dungeon seen from an angle ([The 3D view](#the-3d-view)). It's only how the map is drawn: a saved game plays in
+either, and **START > Map style** changes it any time. The one you used last is already picked out.
+
 There are five save slots, each with its own hero. **A** plays a slot; an empty one starts a new game. **X** deletes the
 game in a slot, after asking.
 
@@ -205,7 +209,7 @@ attributes and **Y** your conduct.
 |---|---|
 | Trimhack controls | the buttons, and what is on them now |
 | Map overview (whole level) | as in Info |
-| Map style (text / tiles / Fendeep) | the next map style |
+| Map style (tiles / Fendeep / Lamplit / 3D / text) | the next map style |
 | Map zoom + | closer |
 | Map zoom - | further away |
 | Toggle line walls | in the text style: walls as lines, or as NetHack's characters |
@@ -231,7 +235,7 @@ attributes and **Y** your conduct.
 | Controls and buttons | the buttons, and what is on them now |
 | Map zoom in | closer; five steps |
 | Map zoom out | further away |
-| Map style | NetHack tiles, Fendeep or text; remembered |
+| Map style | NetHack tiles, Fendeep, Lamplit, 3D or text; remembered |
 | Line-drawn walls (text) | in the text style: walls as lines, or as NetHack's characters |
 | Fade to dark | what you remember but can't see now is drawn darker |
 | Sound volumes | effects and ambience, 0 to 10 |
@@ -244,6 +248,20 @@ attributes and **Y** your conduct.
 **Fendeep** is Trimhack's own painted map style:
 
 ![Fendeep](manual/fendeep.png)
+
+**Lamplit** is a flat map style drawn from the 3D view's models:
+
+![Lamplit](manual/lamplit.png)
+
+### The 3D view
+
+![The 3D view](manual/3d.png)
+
+You carry a lamp. Lit rooms glow, dark ones show only what it reaches, and what you remember but can't see is dim and
+blue. Lava, spells and explosions throw their own light. Walls on the near side of a room are cut low so you can see in.
+
+Every button does what it does on the flat map. The right stick looks around, and **Map zoom** brings the view closer. The
+overview (**R3**) stays flat. Your pet has a pink frame.
 
 ## Sound
 
@@ -306,3 +324,5 @@ To use a setting, remove the `#` in front of its line in `launch.sh`. An update 
 
 NetHack is by the NetHack DevTeam, under the NetHack General Public License, as is Trimhack. The recordings are public
 domain (CC0), from OpenGameArt: `sounds/CREDITS.txt` names them. The font is DejaVu Sans Mono.
+The models of Lamplit and the 3D view are from Super-duper NetHack by Trailmarks HQ, changed for Trimhack, under the
+same licence: `SuperDuper-LICENSE.txt`.
