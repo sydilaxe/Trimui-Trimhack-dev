@@ -108,7 +108,7 @@ const TuiCmd tui_cmds[] = {
     /* Game */
     {"controls", "Trimhack controls", "!controls", 5},
     {"overview", "Map overview (whole level)", "!overview", 5},
-    {"tiles", "Map style (text / tiles / Fendeep)", "!tiles", 5},
+    {"tiles", "Map style (tiles / Fendeep / Lamplit / 3D / text)", "!tiles", 5},
     {"zoom", "Map zoom +", "!zoom", 5},
     {"zoomout", "Map zoom -", "!zoomout", 5},
     {"walls", "Toggle line walls", "!walls", 5},
@@ -141,6 +141,7 @@ static void defaults(void)
         snprintf(tui_cfg.hotkey[i], sizeof tui_cfg.hotkey[i], "%s", def[i]);
     tui_cfg.zoom = 2;
     tui_cfg.tiles = 1;
+    tui_cfg.flat = 1;
     tui_cfg.tzoom = 1;
     tui_cfg.boxwalls = 1;
     tui_cfg.fade = 1;
@@ -174,7 +175,9 @@ void tui_cfg_load(void)
         else if (!strcmp(line, "ambience"))
             tui_cfg.amb = atoi(v);
         else if (!strcmp(line, "tiles") || !strcmp(line, "mapstyle"))
-            tui_cfg.tiles = atoi(v); /* 0 text, 1 NetHack tiles, 2 Fendeep */
+            tui_cfg.tiles = atoi(v); /* tui.h */
+        else if (!strcmp(line, "flatstyle"))
+            tui_cfg.flat = atoi(v);
         else if (!strcmp(line, "tzoom"))
             tui_cfg.tzoom = atoi(v);
         else if (!strcmp(line, "boxwalls"))
@@ -193,8 +196,12 @@ void tui_cfg_load(void)
         tui_cfg.sfx = 7;
     if (tui_cfg.amb < 0 || tui_cfg.amb > 10)
         tui_cfg.amb = 5;
-    if (tui_cfg.tiles < 0 || tui_cfg.tiles > 2)
+    if (tui_cfg.tiles < 0 || tui_cfg.tiles > 4)
         tui_cfg.tiles = 1;
+    if (tui_cfg.tiles < 4) /* what "Traditional" goes back to: the last flat style */
+        tui_cfg.flat = tui_cfg.tiles;
+    if (tui_cfg.flat < 0 || tui_cfg.flat > 3)
+        tui_cfg.flat = 1;
     if (tui_cfg.tzoom < 0 || tui_cfg.tzoom > 4)
         tui_cfg.tzoom = 1;
     if (tui_cfg.msglines < 1 || tui_cfg.msglines > 4)
@@ -212,7 +219,7 @@ void tui_cfg_save(void)
     fprintf(f, "# Trimhack settings (written by the game)\n");
     for (i = 0; i < HK_COUNT; i++)
         fprintf(f, "%s=%s\n", tui_hk_names[i], tui_cfg.hotkey[i]);
-    fprintf(f, "mapstyle=%d\ntzoom=%d\n", tui_cfg.tiles, tui_cfg.tzoom);
+    fprintf(f, "mapstyle=%d\nflatstyle=%d\ntzoom=%d\n", tui_cfg.tiles, tui_cfg.flat, tui_cfg.tzoom);
     fprintf(f, "sfx=%d\nambience=%d\n", tui_cfg.sfx, tui_cfg.amb);
     fprintf(f, "fade=%d\n", tui_cfg.fade);
     fprintf(f, "zoom=%d\nboxwalls=%d\nmsglines=%d\nlastname=%s\n", tui_cfg.zoom, tui_cfg.boxwalls,

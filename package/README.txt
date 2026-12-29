@@ -14,7 +14,7 @@ CONTROLS
                       map zoom, message log).
   SELECT              Message log.
   START / MENU        Game menu: save, map style (NetHack tiles / Fendeep /
-                      text, remembered), zoom, fade to dark (what is out of
+                      Lamplit / 3D / text, remembered), zoom, fade to dark (what is out of
                       sight drawn darker), sound, options, help.
 
   Brick Pro:
@@ -68,4 +68,5 @@ The game saves by itself, into its slot, if MustardOS closes it.
 
 NetHack is (c) Stichting Mathematisch Centrum and M. Stephenson, under the
 NetHack General Public License (NetHack-LICENSE.txt). DejaVu Sans Mono:
-see DejaVu-LICENSE.txt.
+see DejaVu-LICENSE.txt. The 3D models: Super-duper NetHack by Trailmarks HQ,
+changed for Trimhack (SuperDuper-LICENSE.txt).

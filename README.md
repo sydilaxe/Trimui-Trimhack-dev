@@ -10,9 +10,11 @@ as `Trimhack-Manual.pdf`.
 
 Trimhack is a new NetHack window port (`trimui`, in [`src/`](src)) drawn with SDL2:
 
-- **Three map styles**, switched in the game menu (START → Map style) and remembered: NetHack's own
-  16×16 tiles shown at 2× (default), **Fendeep** (Trimhack's own painted 32×32 set, below), or coloured
-  text with line-drawn walls. Five zoom steps each; the map follows the hero.
+- **Traditional or 3D**, asked when Trimhack starts: the flat map, or the same game as a lit 3D dungeon
+  ([below](#lamplit-and-the-3d-view)). The last one used is offered first.
+- **Five map styles**, switched in the game menu (START → Map style) and remembered: NetHack's own
+  16×16 tiles shown at 2× (default), **Fendeep** (Trimhack's own painted 32×32 set, below), **Lamplit**
+  (flat tiles drawn from the 3D models), **3D**, or coloured text with line-drawn walls. Five zoom steps each; the map follows the hero.
 - **Fade to dark.** What you remember but can't see now is drawn darker, and fades as it leaves your sight
   (START → Fade to dark turns it off). You and the monsters you sense stay bright.
 - **Command popup (X).** Every command, in tabs (Common, Items, Actions, Magic, Info, Game).
@@ -75,6 +77,23 @@ its name (a lord wears a circlet, a king a crown, a wizard a starry pointed hat 
 and spear, a dwarf a beard and pick, a Valkyrie a winged helm, a tourist a straw hat and camera).
 `make fendeep` rebuilds `build/fendeep-nh5.bmp` and a sheet of every tile (`build/fendeep-nh5-sheet.png`);
 it needs Pillow.
+
+## Lamplit and the 3D view
+
+NetHack 5.0 only. The models (every monster, object, trap and fixture) come from
+[Super-duper NetHack](https://github.com/trailmarkshq/super-duper-nethack) by Trailmarks HQ, which plays
+NetHack in a browser with three.js. There is no browser on the Brick, so only the models are used, exported
+once as plain triangles into `package/superduper/models.sdm.gz` ([how](tools/superduper/README.md)).
+
+- [`src/r3d.c`](src/r3d.c) is a small software renderer: triangles into colour, normal and depth, then light
+  worked out once per pixel. It runs on the CPU, so it needs no 3D driver, and works in CI.
+- [`src/view3d.c`](src/view3d.c) turns the map into the scene: walls as blocks (low on the near side of a
+  room), the hero's lamp, light standing on lit squares, shadows, creatures gliding from square to square,
+  beams, explosions and sparks. It shows only what the flat map shows. It draws only when something changes.
+- [`tools/tileset/lamplit.py`](tools/tileset/lamplit.py) ties the models to NetHack's tile list, and
+  [`lamplit.c`](tools/tileset/lamplit.c) draws Lamplit's 64×64 tiles with the same renderer (`make lamplit`).
+- The view is drawn at half the screen's resolution. `TRIMHACK_3D_SCALE` in `launch.sh` changes that: `1` is
+  sharpest, `3` fastest. `TRIMHACK_3D_TIME=1` writes each picture's time to `log.txt`.
 
 ## Sound
 
@@ -219,5 +238,6 @@ it off) and off on the desktop (`TRIMHACK_UPDATE=1` turns it on). `make update-t
 
 NetHack is under the NetHack General Public License (`NetHack-LICENSE.txt` in the package). Trimhack's
 window port is under the same licence. DejaVu Sans Mono: Bitstream Vera / DejaVu licence.
-stb_truetype: public domain. `third_party/brick` and `tools/mksdlstub.py` come from
+The 3D models are Super-duper NetHack's (Trailmarks HQ), changed, under the NetHack General Public License
+([`package/superduper/LICENSE.txt`](package/superduper/LICENSE.txt)). stb_truetype: public domain. `third_party/brick` and `tools/mksdlstub.py` come from
 Trimui-Brick-Resources; the SDL2 headers are zlib-licensed.

@@ -29,7 +29,7 @@ run() {
 }
 
 # 1: from the slot screen
-echo "wait:1500 shot:$PWD/$T/slots S S S S S A A wait:4000" > $T/s1.txt
+echo "A wait:1500 shot:$PWD/$T/slots S S S S S A A wait:4000" > $T/s1.txt
 rc=$(run $PWD/$T/s1.txt $PWD/$T/log1.txt)
 cat $T/log1.txt
 test "$rc" = 75 || fail "the slot screen's update didn't exit 75 (it exited $rc)"
@@ -38,7 +38,7 @@ echo "update game test: the slot screen offered v9.9.9, installed it and exited 
 
 # 2: in a game: start one in slot 1, then START > Check for updates
 echo 0.0.1 > $T/app/VERSION
-echo "A START A A A wait:300 k:n wait:300 START S S S S S S S S S S S S S A wait:1500 A wait:4000" > $T/s2.txt
+echo "A A START A A A wait:300 k:n wait:300 START S S S S S S S S S S S S S A wait:1500 A wait:4000" > $T/s2.txt
 rc=$(run $PWD/$T/s2.txt $PWD/$T/log2.txt)
 cat $T/log2.txt
 test "$rc" = 75 || fail "the game menu's update didn't exit 75 (it exited $rc)"

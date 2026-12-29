@@ -31,6 +31,12 @@ version on, Trimhack can also update itself over Wi-Fi.
   remembered). Terrain, traps, effects, every object and every monster painted, the inventory and the
   character page included.
 
+**3D**
+- Trimhack asks at the start how you want to play: Traditional, or 3D. 3D is the same NetHack 5.0 game and the
+  same saves, drawn as a lit dungeon: your lamp, shadows, and spells that light the walls.
+- Lamplit, a new flat map style, is drawn from the same models (START → Map style).
+- The models are from Super-duper NetHack by Trailmarks HQ, changed for Trimhack.
+
 **Fade to dark**
 - What you remember but can't see right now is drawn darker, and squares fade smoothly as they leave
   your sight. START → Fade to dark turns it off.
