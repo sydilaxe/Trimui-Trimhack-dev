@@ -106,6 +106,8 @@ uint32_t r3_tex[R3T_COUNT][R3_TS * R3_TS];
 /* the same at a half and a quarter, for what is small on the screen: without
  * them far bricks and flags break up into specks */
 static uint32_t tex2[R3T_COUNT][R3_TS * R3_TS / 4], tex4[R3T_COUNT][R3_TS * R3_TS / 16];
+uint32_t r3_paint[R3T_COUNT * R3_VARS][R3_TS * R3_TS];
+static uint32_t paint2[R3T_COUNT * R3_VARS][R3_TS * R3_TS / 4], paint4[R3T_COUNT * R3_VARS][R3_TS * R3_TS / 16];
 
 static void halve(const uint32_t *s, int n, uint32_t *d)
 {
@@ -219,6 +221,23 @@ void r3_textures(void)
         halve(r3_tex[k], R3_TS, tex2[k]);
         halve(tex2[k], R3_TS / 2, tex4[k]);
     }
+}
+
+int r3_load_paint(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    unsigned char b[R3_TS * R3_TS * 3];
+    int k, i;
+    if (!f)
+        return 0;
+    for (k = 0; k < R3T_COUNT * R3_VARS && fread(b, sizeof b, 1, f) == 1; k++) {
+        for (i = 0; i < R3_TS * R3_TS; i++)
+            r3_paint[k][i] = rgbf(b[i * 3], b[i * 3 + 1], b[i * 3 + 2]);
+        halve(r3_paint[k], R3_TS, paint2[k]);
+        halve(paint2[k], R3_TS / 2, paint4[k]);
+    }
+    fclose(f);
+    return k == R3T_COUNT * R3_VARS;
 }
 
 /* ------------------------------------------------------------------ camera */
@@ -413,14 +432,16 @@ void r3_quad(R3View *v, const R3Surf *s, const float p[4][3], const float uv[4][
     if (!face_normal(p[0], p[1], p[2], n))
         return;
     pack_normal(n, pn);
-    if (s->tex >= r3_tex[0] && s->tex < r3_tex[0] + R3T_COUNT * R3_TS * R3_TS && s->tw == R3_TS) {
+    {
+        int own = s->tex >= r3_tex[0] && s->tex < r3_tex[0] + R3T_COUNT * R3_TS * R3_TS;
+        int paint = s->tex >= r3_paint[0] && s->tex < r3_paint[0] + R3T_COUNT * R3_VARS * R3_TS * R3_TS;
         float a = hypotf(q[1].x - q[0].x, q[1].y - q[0].y) / (fabsf(q[1].v - q[0].v) + .001f);
         float b = hypotf(q[2].x - q[1].x, q[2].y - q[1].y) / (fabsf(q[2].u - q[1].u) + .001f);
         float px = fminf(a, b);
-        int k = (int) ((s->tex - r3_tex[0]) / (R3_TS * R3_TS));
-        if (px < R3_TS * .8f) {
+        if ((own || paint) && px < R3_TS * .8f) {
+            int k = (int) ((s->tex - (own ? r3_tex[0] : r3_paint[0])) / (R3_TS * R3_TS)), far = px < R3_TS * .36f;
             ms = *s;
-            ms.tex = px < R3_TS * .36f ? tex4[k] : tex2[k];
+            ms.tex = own ? far ? tex4[k] : tex2[k] : far ? paint4[k] : paint2[k];
             ms.tw = ms.stride = px < R3_TS * .36f ? R3_TS / 4 : R3_TS / 2;
             s = &ms;
         }

@@ -109,6 +109,7 @@ const TuiCmd tui_cmds[] = {
     {"controls", "Trimhack controls", "!controls", 5},
     {"overview", "Map overview (whole level)", "!overview", 5},
     {"tiles", "Map style (tiles / Fendeep / Lamplit / 3D / text)", "!tiles", 5},
+    {"look3d", "3D look (Fendeep / plain)", "!look3d", 5},
     {"zoom", "Map zoom +", "!zoom", 5},
     {"zoomout", "Map zoom -", "!zoomout", 5},
     {"walls", "Toggle line walls", "!walls", 5},
@@ -142,6 +143,7 @@ static void defaults(void)
     tui_cfg.zoom = 2;
     tui_cfg.tiles = 1;
     tui_cfg.flat = 1;
+    tui_cfg.look3d = 1;
     tui_cfg.tzoom = 1;
     tui_cfg.boxwalls = 1;
     tui_cfg.fade = 1;
@@ -178,6 +180,8 @@ void tui_cfg_load(void)
             tui_cfg.tiles = atoi(v); /* tui.h */
         else if (!strcmp(line, "flatstyle"))
             tui_cfg.flat = atoi(v);
+        else if (!strcmp(line, "look3d"))
+            tui_cfg.look3d = atoi(v) != 0;
         else if (!strcmp(line, "tzoom"))
             tui_cfg.tzoom = atoi(v);
         else if (!strcmp(line, "boxwalls"))
@@ -219,7 +223,7 @@ void tui_cfg_save(void)
     fprintf(f, "# Trimhack settings (written by the game)\n");
     for (i = 0; i < HK_COUNT; i++)
         fprintf(f, "%s=%s\n", tui_hk_names[i], tui_cfg.hotkey[i]);
-    fprintf(f, "mapstyle=%d\nflatstyle=%d\ntzoom=%d\n", tui_cfg.tiles, tui_cfg.flat, tui_cfg.tzoom);
+    fprintf(f, "mapstyle=%d\nflatstyle=%d\nlook3d=%d\ntzoom=%d\n", tui_cfg.tiles, tui_cfg.flat, tui_cfg.look3d, tui_cfg.tzoom);
     fprintf(f, "sfx=%d\nambience=%d\n", tui_cfg.sfx, tui_cfg.amb);
     fprintf(f, "fade=%d\n", tui_cfg.fade);
     fprintf(f, "zoom=%d\nboxwalls=%d\nmsglines=%d\nlastname=%s\n", tui_cfg.zoom, tui_cfg.boxwalls,

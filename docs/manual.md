@@ -210,6 +210,7 @@ attributes and **Y** your conduct.
 | Trimhack controls | the buttons, and what is on them now |
 | Map overview (whole level) | as in Info |
 | Map style (tiles / Fendeep / Lamplit / 3D / text) | the next map style |
+| 3D look (Fendeep / plain) | the 3D view's stone: Fendeep's, or plain bricks |
 | Map zoom + | closer |
 | Map zoom - | further away |
 | Toggle line walls | in the text style: walls as lines, or as NetHack's characters |
@@ -236,6 +237,7 @@ attributes and **Y** your conduct.
 | Map zoom in | closer; five steps |
 | Map zoom out | further away |
 | Map style | NetHack tiles, Fendeep, Lamplit, 3D or text; remembered |
+| 3D look | in 3D: Fendeep's painted stone and ground, or plain bricks; remembered |
 | Line-drawn walls (text) | in the text style: walls as lines, or as NetHack's characters |
 | Fade to dark | what you remember but can't see now is drawn darker |
 | Sound volumes | effects and ambience, 0 to 10 |
@@ -259,6 +261,7 @@ attributes and **Y** your conduct.
 
 You carry a lamp. Lit rooms glow, dark ones show only what it reaches, and what you remember but can't see is dim and
 blue. Lava, spells and explosions throw their own light. Walls on the near side of a room are cut low so you can see in.
+The stone and ground are painted like Fendeep's; **START > 3D look** changes them to plain bricks and back.
 
 **On a Brick Pro**, the right stick turns the view left and right, and tilts it up and down. Up on the d-pad or left stick
 is always away from you, whichever way you face, and the top-left corner says which way that is. **L3** faces north again.

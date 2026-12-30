@@ -42,6 +42,10 @@ enum { R3T_FLOOR, R3T_CORR, R3T_WATER, R3T_LAVA, R3T_ICE, R3T_CLOUD, R3T_AIR,
 #define R3_TS 64
 extern uint32_t r3_tex[R3T_COUNT][R3_TS * R3_TS];
 void r3_textures(void);
+/* the same surfaces in Fendeep's paint (tools/tileset/fendeep3d.py), R3_VARS of each */
+#define R3_VARS 4
+extern uint32_t r3_paint[R3T_COUNT * R3_VARS][R3_TS * R3_TS];
+int r3_load_paint(const char *path); /* 1 loaded */
 
 typedef struct {
     float iz;          /* 1/depth; 0: nothing here */

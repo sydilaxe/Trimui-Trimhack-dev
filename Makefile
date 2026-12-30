@@ -40,7 +40,7 @@ endif
 FENDEEP_BMP := build/fendeep-nh$(NHV).bmp
 # Lamplit and the 3D view, from Super-duper NetHack's models: NetHack 5.0 only
 ifeq ($(NHV),5)
-LAMPLIT  := build/lamplit-nh5.bmp build/lamplit-nh5.3d
+LAMPLIT  := build/lamplit-nh5.bmp build/lamplit-nh5.3d build/fendeep.3dt
 endif
 ZIG      ?= $(shell command -v zig 2>/dev/null || echo python3 -m ziglang)
 ZTARGET  := aarch64-linux-gnu.2.28
@@ -307,6 +307,11 @@ build/lamplit-nh5.bmp: build/lamplit build/lamplit-nh5.3d build/fendeep-nh5.bmp
 	build/lamplit build/lamplit-nh5.3d build/lamplit-nh5.txt build/fendeep-nh5.bmp $@.tmp
 	mv $@.tmp $@
 
+# Fendeep's stone and ground, painted as the 3D view's surfaces
+build/fendeep.3dt: tools/tileset/fendeep3d.py tools/tileset/sample_fae.py
+	mkdir -p build && python3 $< $@.tmp
+	mv $@.tmp $@
+
 lamplit: $(LAMPLIT)
 
 # the models again, from a checkout of Super-duper NetHack (tools/superduper/README.md)
@@ -325,6 +330,7 @@ gamefiles: $(FENDEEP_BMP) $(LAMPLIT)
 ifeq ($(NHV),5)
 	cp build/lamplit-nh5.bmp $(DEST)/lamplit.bmp
 	cp build/lamplit-nh5.3d $(DEST)/lamplit.3d
+	cp build/fendeep.3dt $(DEST)/fendeep.3dt
 	cp package/superduper/LICENSE.txt $(DEST)/SuperDuper-LICENSE.txt
 endif
 	cp $(NH)/dat/nhdat $(NH)/dat/nhtiles.bmp $(addprefix $(NH)/dat/,$(DATNODLB)) $(DEST)/

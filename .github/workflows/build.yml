@@ -67,7 +67,7 @@ jobs:
           for f in trimhack launch.sh mux_launch.sh wake_screen.sh glyph/trimhack.svg nhdat nhtiles.bmp \
                    sysconf nethackrc.default DejaVuSansMono.ttf README.txt NetHack-LICENSE.txt VERSION \
                    sounds/sounds.txt sounds/hit.wav sounds/stairs.wav sounds/pickup.wav sounds/pray.wav fendeep.bmp \
-                   lamplit.bmp lamplit.3d SuperDuper-LICENSE.txt cacert.pem LICENSE-mbedtls.txt; do
+                   lamplit.bmp lamplit.3d fendeep.3dt SuperDuper-LICENSE.txt cacert.pem LICENSE-mbedtls.txt; do
             unzip -l $m | grep -q "Trimhack/$f$" || { echo "::error::$m has no $f"; exit 1; }
           done
           # the player's files must not be in the package (installing over would wipe them)
@@ -194,6 +194,18 @@ jobs:
           # asked again, 3D is the one offered; Traditional goes back to the flat style used before
           run "W A A A wait:200 shot:$s/14-flat-again"
           grep -q "^mapstyle=2" trimhack.cfg
+          # START > 3D look: the plain bricks, remembered; then Fendeep's stone again
+          run "E A A A wait:900 shot:$s/18-painted START S S S S S S S A wait:900 shot:$s/19-plain"
+          if grep -q "no fendeep.3dt" ../play6.log; then exit 1; fi
+          grep -q "^look3d=0" trimhack.cfg
+          python3 - <<'PY'
+          from PIL import Image, ImageChops
+          a, b = (Image.open('../shots/%s.bmp' % f).convert('RGB').crop((0, 160, 1024, 690)) for f in ('18-painted', '19-plain'))
+          d = ImageChops.difference(a, b).convert('L')
+          n = sum(1 for v in d.getdata() if v > 12) / (d.width * d.height)
+          print("3D look: %.3f of the picture changed" % n)
+          assert n > .02
+          PY
           # there are walls, floor and a lamp in the 3D picture, not an empty screen
           python3 - <<'PY'
           from PIL import Image
@@ -202,7 +214,7 @@ jobs:
           print("3D: %.0f%% of the map drawn" % (lit * 100))
           assert lit > .04
           PY
-          for n in 11-3d 12-3d-overview 13-3d-near 14-flat-again 15-north 16-east 17-north-again; do test -s $s/$n.bmp; done
+          for n in 11-3d 12-3d-overview 13-3d-near 14-flat-again 15-north 16-east 17-north-again 18-painted 19-plain; do test -s $s/$n.bmp; done
       - name: Self-update against a local fake GitHub (the updater, then from inside the game)
         run: |
           make update-test

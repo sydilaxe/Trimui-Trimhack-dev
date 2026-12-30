@@ -36,6 +36,7 @@ int v3d_draw(const V3Scene *s)
 NH_TILEMAP_DECL;
 
 #define MODELS "lamplit.3d"
+#define PAINT "fendeep.3dt"
 #define WALL_H .85f
 #define LOW_H .26f
 #define GLIDE_MS 150.f
@@ -74,6 +75,14 @@ static float glow[ROWNO][COLNO][3];
 
 /* its own dice: the game's must not be disturbed */
 static unsigned dice = 1;
+static int have_paint, painted; /* Fendeep's stone and ground (V3Scene.look) */
+
+/* a square's surface; the painted ones differ a little from square to square */
+static const uint32_t *skin(int k, int x, int y)
+{
+    return painted ? r3_paint[k * R3_VARS + ((x * 7 + y * 13 + (x * y >> 1)) & (R3_VARS - 1))] : r3_tex[k];
+}
+
 static float rnd01(void)
 {
     dice = dice * 1103515245u + 12345u;
@@ -100,7 +109,8 @@ int v3d_ready(void)
         tried = 1;
         if (r3_load(&models, MODELS)) {
             r3_textures();
-            fprintf(stderr, "trimhack: 3D: %d models\n", models.nmodels);
+            have_paint = r3_load_paint(PAINT);
+            fprintf(stderr, "trimhack: 3D: %d models%s\n", models.nmodels, have_paint ? "" : ", no " PAINT);
         } else
             fprintf(stderr, "trimhack: no %s: no 3D view\n", MODELS);
     }
@@ -278,6 +288,12 @@ static int is_open(const V3Scene *s, int x, int y)
            && !(glyph_is_cmap(g) && glyph_to_cmap(g) == S_stone);
 }
 
+/* open, and part of a room: not a corridor or doorway beyond the wall, which hide nothing worth seeing */
+static int is_room(const V3Scene *s, int x, int y)
+{
+    return is_open(s, x, y) && !IS_DOOR(levl[x][y].typ) && levl[x][y].typ != CORR && levl[x][y].typ != SCORR;
+}
+
 /* a wall between the viewer and a room is cut low, to see over: there is room just
  * beyond it, the way the view faces. One that runs straight away from the viewer hides nothing */
 static float wall_top(const V3Scene *s, int x, int y)
@@ -290,7 +306,7 @@ static float wall_top(const V3Scene *s, int x, int y)
     if ((facing % 4 == 0 && c == S_vwall) || (facing % 4 == 2 && c == S_hwall))
         return WALL_H;
     for (i = facing + 7; i <= facing + 9; i++)
-        if (is_open(s, x + ways[i % 8][0], y + ways[i % 8][1]))
+        if (is_room(s, x + ways[i % 8][0], y + ways[i % 8][1]))
             return LOW_H;
     return WALL_H;
 }
@@ -310,39 +326,56 @@ static void floor_quad(const R3Surf *sf, float x, float y, float z, float w, int
          flip & 2 ? 0 : e);
 }
 
+/* one side of a wall block, from its top at h down to what is beside it: bricks where
+ * that is a room or doorway; plain dark stone where it is rock, a tunnel dug through it, or
+ * a lower wall: nobody could see bricks there, it is only where the view cuts the wall away */
+static void wall_side(const V3Scene *s, int x, int y, int kind, int seen, float h, int dx, int dy)
+{
+    float n = wall_top(s, x + dx, y + dy), ax, az, bx, bz;
+    int open = is_open(s, x + dx, y + dy) && levl[x + dx][y + dy].typ != CORR && levl[x + dx][y + dy].typ != SCORR;
+    R3Surf sf = {skin((open ? R3T_WALL : R3T_CAP) + kind, x, y), R3_TS, R3_TS, open ? 256 : 150, 0, 0, 0, 0};
+
+    if (n >= h)
+        return;
+    sf.seen = seen;
+    /* its left and right ends, seen from outside */
+    ax = x + (dx > 0 || dy < 0), az = y + (dy > 0 || dx > 0);
+    bx = x + (dx > 0 || dy > 0), bz = y + (dy > 0 || dx < 0);
+    quad(&sf, ax, h, az, ax, n, az, bx, n, bz, bx, h, bz, 0, 1 - h, 1, 1 - n);
+}
+
 static void draw_wall3(const V3Scene *s, int x, int y, int seen)
 {
-    int g = CELL(x, y)->glyph, k = wall_kind(g);
-    float h = wall_top(s, x, y), n, x1 = x + 1.f, z1 = y + 1.f;
-    R3Surf sf = {r3_tex[R3T_WALL + k], R3_TS, R3_TS, 256, 0, 0, 0, 0};
+    int k = wall_kind(CELL(x, y)->glyph);
+    float h = wall_top(s, x, y);
+    R3Surf sf = {skin(R3T_CAP + k, x, y), R3_TS, R3_TS, 256, 0, 0, 0, 0};
     sf.seen = seen;
-    if (vw.eye[2] > z1 && (n = wall_top(s, x, y + 1)) < h)
-        quad(&sf, x, h, z1, x, n, z1, x1, n, z1, x1, h, z1, 0, 1 - h, 1, 1 - n);
-    if (vw.eye[2] < y && (n = wall_top(s, x, y - 1)) < h)
-        quad(&sf, x1, h, y, x1, n, y, x, n, y, x, h, y, 0, 1 - h, 1, 1 - n);
-    if (vw.eye[0] > x1 && (n = wall_top(s, x + 1, y)) < h)
-        quad(&sf, x1, h, z1, x1, n, z1, x1, n, y, x1, h, y, 0, 1 - h, 1, 1 - n);
-    if (vw.eye[0] < x && (n = wall_top(s, x - 1, y)) < h)
-        quad(&sf, x, h, y, x, n, y, x, n, z1, x, h, z1, 0, 1 - h, 1, 1 - n);
-    sf.tex = r3_tex[R3T_CAP + k];
-    floor_quad(&sf, x, h, y, 1, x ^ y);
+    if (vw.eye[2] > y + 1)
+        wall_side(s, x, y, k, seen, h, 0, 1);
+    if (vw.eye[2] < y)
+        wall_side(s, x, y, k, seen, h, 0, -1);
+    if (vw.eye[0] > x + 1)
+        wall_side(s, x, y, k, seen, h, 1, 0);
+    if (vw.eye[0] < x)
+        wall_side(s, x, y, k, seen, h, -1, 0);
+    floor_quad(&sf, x, h, y, 1, painted ? 0 : x ^ y);
 }
 
 /* the ground of a square: its surface, and how bright */
-static const uint32_t *ground(int cmap, int *mul, uint32_t *flags)
+static const uint32_t *ground(int cmap, int x, int y, int *mul, uint32_t *flags)
 {
     *mul = 256;
     *flags = R3P_FLOOR;
     switch (cmap) {
-    case S_corr: case S_engrcorr: return r3_tex[R3T_CORR];
-    case S_litcorr: *mul = 300; return r3_tex[R3T_CORR];
-    case S_pool: case S_water: case S_vodbridge: case S_hodbridge: *flags = 0; return r3_tex[R3T_WATER];
-    case S_lava: case S_lavawall: *flags = R3P_GLOW; return r3_tex[R3T_LAVA];
-    case S_ice: return r3_tex[R3T_ICE];
-    case S_air: *flags = 0; return r3_tex[R3T_AIR];
-    case S_cloud: *flags = 0; return r3_tex[R3T_CLOUD];
+    case S_corr: case S_engrcorr: return skin(R3T_CORR, x, y);
+    case S_litcorr: *mul = 300; return skin(R3T_CORR, x, y);
+    case S_pool: case S_water: case S_vodbridge: case S_hodbridge: *flags = 0; return skin(R3T_WATER, x, y);
+    case S_lava: case S_lavawall: *flags = R3P_GLOW; return skin(R3T_LAVA, x, y);
+    case S_ice: return skin(R3T_ICE, x, y);
+    case S_air: *flags = 0; return skin(R3T_AIR, x, y);
+    case S_cloud: *flags = 0; return skin(R3T_CLOUD, x, y);
     }
-    return r3_tex[R3T_FLOOR];
+    return skin(R3T_FLOOR, x, y);
 }
 
 static void tile_surf(const V3Scene *s, int glyph, R3Surf *sf)
@@ -435,7 +468,7 @@ static Uint32 sum_up(const V3Scene *s)
     const unsigned char *p = (const unsigned char *) s->cells;
     Uint32 h = 2166136261u;
     size_t i;
-    int v[] = {s->fx, s->fy, s->zoom, s->cursor, s->cx, s->cy, s->w, s->h, u.ux, u.uy,
+    int v[] = {s->fx, s->fy, s->zoom, s->cursor, s->cx, s->cy, s->w, s->h, s->look, u.ux, u.uy,
                (int) (s->turn * 1000), (int) (s->tilt * 1000)};
 #define MIX(b) (h = (h ^ (b)) * 16777619u)
     for (i = 0; i < sizeof(MapCell) * COLNO * ROWNO; i += 4)
@@ -496,6 +529,7 @@ int v3d_draw(const V3Scene *s)
             return 0;
         }
     }
+    painted = s->look && have_paint;
     /* nothing new: the same picture (a menu is being moved about over it) */
     sum = sum_up(s);
     if (sum == last_sum && !last_moving && !s->snap) {
@@ -606,13 +640,13 @@ int v3d_draw(const V3Scene *s)
                 if (pass == 0) {
                     const R3Model *under = glyph_is_cmap(g) ? model_of(g) : model_of(bk);
                     memset(&sf, 0, sizeof sf);
-                    sf.tex = ground(cm, &sf.mul, &fl);
+                    sf.tex = ground(cm, x, y, &sf.mul, &fl);
                     sf.tw = sf.stride = R3_TS;
                     sf.flags = fl;
                     sf.seen = seen;
                     sf.mul += (int) ((x * 31 + y * 17) % 7) * 5 - 15; /* no two flags alike */
                     sf.cut = under ? under->cut : 0;
-                    floor_quad(&sf, x, cm == S_lavawall ? .7f : 0, y, 1, x * 3 + y);
+                    floor_quad(&sf, x, cm == S_lavawall ? .7f : 0, y, 1, painted ? 0 : x * 3 + y);
                     continue;
                 }
                 if (pass == 1) {
