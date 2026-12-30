@@ -262,6 +262,7 @@ attributes and **Y** your conduct.
 You carry a lamp. Lit rooms glow, dark ones show only what it reaches, and what you remember but can't see is dim and
 blue. Lava, spells and explosions throw their own light. Walls on the near side of a room are cut low so you can see in.
 The stone and ground are painted like Fendeep's; **START > 3D look** changes them to plain bricks and back.
+A thin dark line runs round creatures, things and doors, to tell them apart from the ground and each other.
 
 **On a Brick Pro**, the right stick turns the view left and right, and tilts it up and down. Up on the d-pad or left stick
 is always away from you, whichever way you face, and the top-left corner says which way that is. **L3** faces north again.

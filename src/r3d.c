@@ -508,7 +508,7 @@ void r3_model(R3View *v, const R3Model *m, const R3Inst *in)
             B += ((in->tint & 255) * l - B) * k;
         }
         R *= in->bright / 256.f, G *= in->bright / 256.f, B *= in->bright / 256.f;
-        tri_flat(v, a, b, c, rgbf(R, G, B) | ((f[9] & R3F_GLOW) && !in->stone ? (uint32_t) R3P_GLOW << 24 : 0), pn,
+        tri_flat(v, a, b, c, rgbf(R, G, B) | (uint32_t) (R3P_THING | (f[9] & R3F_THIN ? R3P_THIN : 0) | ((f[9] & R3F_GLOW) && !in->stone ? R3P_GLOW : 0)) << 24, pn,
                  in->seen, f[9] & R3F_THIN);
     }
 }
@@ -556,6 +556,17 @@ void r3_shadow(R3View *v, const R3Model *m, const R3Inst *in, const float light[
 /* ------------------------------------------------------------------ light */
 static unsigned char gam[1025]; /* linear light 0..2 -> how much of the colour to show */
 
+/* is this point just outside something nearer? The line is drawn there, not on the
+ * thing itself, so that a tail or a sword keeps its whole width */
+static int outside(const R3Pix *p, const R3Pix *q)
+{
+    if (q->c >> 24 & R3P_THIN)
+        return 0;
+    if (q->c >> 24 & R3P_THING)
+        return q->iz > p->iz * (p->c >> 24 & R3P_THING ? 1.012f : 1.0005f);
+    return q->n[1] > 100 && q->iz > p->iz * 1.02f; /* the edge of a wall's top; its side seen aslant would all be dark */
+}
+
 void r3_shade(const R3View *v, const R3Light *l, uint32_t *out)
 {
     int x, y, i;
@@ -572,7 +583,8 @@ void r3_shade(const R3View *v, const R3Light *l, uint32_t *out)
         uint32_t *o = out + y * v->w;
         for (x = 0; x < v->w; x++, p++) {
             uint32_t c = 0xFF000000u;
-            if (p->iz > 0) {
+            if (p->iz > 0 && !(v->outline && ((x && outside(p, p - 1)) || (x < v->w - 1 && outside(p, p + 1))
+                                              || (y && outside(p, p - v->w)) || (y < v->h - 1 && outside(p, p + v->w))))) {
                 float d = 1.f / p->iz, a = (x + .5f - v->cx) * d / v->foc, b = (v->cy - y - .5f) * d / v->foc;
                 float wx = v->eye[0] + a * v->rt[0] + b * v->up[0] + d * v->fw[0], wy = v->eye[1] + b * v->up[1] + d * v->fw[1],
                       wz = v->eye[2] + a * v->rt[2] + b * v->up[2] + d * v->fw[2];
