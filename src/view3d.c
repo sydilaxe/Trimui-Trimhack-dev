@@ -74,6 +74,12 @@ static float glow[ROWNO][COLNO][3];
 
 /* its own dice: the game's must not be disturbed */
 static unsigned dice = 1;
+static int painted; /* Fendeep's stone and ground */
+static const uint32_t *skin(int k, int x, int y)
+{
+    return painted ? r3_paint[k * R3_VARS + ((x * 7 + y * 13 + (x * y >> 1)) & (R3_VARS - 1))] : r3_tex[k];
+}
+
 static float rnd01(void)
 {
     dice = dice * 1103515245u + 12345u;
@@ -100,6 +106,8 @@ int v3d_ready(void)
         tried = 1;
         if (r3_load(&models, MODELS)) {
             r3_textures();
+            if (getenv("LOOK") && r3_load_paint("fendeep.3dt"))
+                painted = 1, r3_wash = atoi(getenv("LOOK")) > 1;
             fprintf(stderr, "trimhack: 3D: %d models\n", models.nmodels);
         } else
             fprintf(stderr, "trimhack: no %s: no 3D view\n", MODELS);
@@ -323,7 +331,7 @@ static void wall_side(const V3Scene *s, int x, int y, int kind, int seen, float 
 {
     float n = wall_top(s, x + dx, y + dy), ax, az, bx, bz;
     int open = is_open(s, x + dx, y + dy) && levl[x + dx][y + dy].typ != CORR && levl[x + dx][y + dy].typ != SCORR;
-    R3Surf sf = {r3_tex[(open ? R3T_WALL : R3T_CAP) + kind], R3_TS, R3_TS, open ? 256 : 150, 0, 0, 0, 0};
+    R3Surf sf = {skin((open ? R3T_WALL : R3T_CAP) + kind, x, y), R3_TS, R3_TS, open ? 256 : 150, 0, 0, 0, 0};
 
     if (n >= h)
         return;
@@ -338,7 +346,7 @@ static void draw_wall3(const V3Scene *s, int x, int y, int seen)
 {
     int k = wall_kind(CELL(x, y)->glyph);
     float h = wall_top(s, x, y);
-    R3Surf sf = {r3_tex[R3T_CAP + k], R3_TS, R3_TS, 256, 0, 0, 0, 0};
+    R3Surf sf = {skin(R3T_CAP + k, x, y), R3_TS, R3_TS, 256, 0, 0, 0, 0};
     sf.seen = seen;
     if (vw.eye[2] > y + 1)
         wall_side(s, x, y, k, seen, h, 0, 1);
@@ -348,24 +356,24 @@ static void draw_wall3(const V3Scene *s, int x, int y, int seen)
         wall_side(s, x, y, k, seen, h, 1, 0);
     if (vw.eye[0] < x)
         wall_side(s, x, y, k, seen, h, -1, 0);
-    floor_quad(&sf, x, h, y, 1, x ^ y);
+    floor_quad(&sf, x, h, y, 1, painted ? 0 : x ^ y);
 }
 
 /* the ground of a square: its surface, and how bright */
-static const uint32_t *ground(int cmap, int *mul, uint32_t *flags)
+static const uint32_t *ground(int cmap, int x, int y, int *mul, uint32_t *flags)
 {
     *mul = 256;
     *flags = R3P_FLOOR;
     switch (cmap) {
-    case S_corr: case S_engrcorr: return r3_tex[R3T_CORR];
-    case S_litcorr: *mul = 300; return r3_tex[R3T_CORR];
-    case S_pool: case S_water: case S_vodbridge: case S_hodbridge: *flags = 0; return r3_tex[R3T_WATER];
-    case S_lava: case S_lavawall: *flags = R3P_GLOW; return r3_tex[R3T_LAVA];
-    case S_ice: return r3_tex[R3T_ICE];
-    case S_air: *flags = 0; return r3_tex[R3T_AIR];
-    case S_cloud: *flags = 0; return r3_tex[R3T_CLOUD];
+    case S_corr: case S_engrcorr: return skin(R3T_CORR, x, y);
+    case S_litcorr: *mul = 300; return skin(R3T_CORR, x, y);
+    case S_pool: case S_water: case S_vodbridge: case S_hodbridge: *flags = 0; return skin(R3T_WATER, x, y);
+    case S_lava: case S_lavawall: *flags = R3P_GLOW; return skin(R3T_LAVA, x, y);
+    case S_ice: return skin(R3T_ICE, x, y);
+    case S_air: *flags = 0; return skin(R3T_AIR, x, y);
+    case S_cloud: *flags = 0; return skin(R3T_CLOUD, x, y);
     }
-    return r3_tex[R3T_FLOOR];
+    return skin(R3T_FLOOR, x, y);
 }
 
 static void tile_surf(const V3Scene *s, int glyph, R3Surf *sf)
@@ -629,13 +637,13 @@ int v3d_draw(const V3Scene *s)
                 if (pass == 0) {
                     const R3Model *under = glyph_is_cmap(g) ? model_of(g) : model_of(bk);
                     memset(&sf, 0, sizeof sf);
-                    sf.tex = ground(cm, &sf.mul, &fl);
+                    sf.tex = ground(cm, x, y, &sf.mul, &fl);
                     sf.tw = sf.stride = R3_TS;
                     sf.flags = fl;
                     sf.seen = seen;
                     sf.mul += (int) ((x * 31 + y * 17) % 7) * 5 - 15; /* no two flags alike */
                     sf.cut = under ? under->cut : 0;
-                    floor_quad(&sf, x, cm == S_lavawall ? .7f : 0, y, 1, x * 3 + y);
+                    floor_quad(&sf, x, cm == S_lavawall ? .7f : 0, y, 1, painted ? 0 : x * 3 + y);
                     continue;
                 }
                 if (pass == 1) {

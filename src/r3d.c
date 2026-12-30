@@ -106,6 +106,9 @@ uint32_t r3_tex[R3T_COUNT][R3_TS * R3_TS];
 /* the same at a half and a quarter, for what is small on the screen: without
  * them far bricks and flags break up into specks */
 static uint32_t tex2[R3T_COUNT][R3_TS * R3_TS / 4], tex4[R3T_COUNT][R3_TS * R3_TS / 16];
+uint32_t r3_paint[R3T_COUNT * R3_VARS][R3_TS * R3_TS];
+static uint32_t paint2[R3T_COUNT * R3_VARS][R3_TS * R3_TS / 4], paint4[R3T_COUNT * R3_VARS][R3_TS * R3_TS / 16];
+int r3_wash;
 
 static void halve(const uint32_t *s, int n, uint32_t *d)
 {
@@ -219,6 +222,23 @@ void r3_textures(void)
         halve(r3_tex[k], R3_TS, tex2[k]);
         halve(tex2[k], R3_TS / 2, tex4[k]);
     }
+}
+
+int r3_load_paint(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    unsigned char b[R3_TS * R3_TS * 3];
+    int k, i;
+    if (!f)
+        return 0;
+    for (k = 0; k < R3T_COUNT * R3_VARS && fread(b, sizeof b, 1, f) == 1; k++) {
+        for (i = 0; i < R3_TS * R3_TS; i++)
+            r3_paint[k][i] = rgbf(b[i * 3], b[i * 3 + 1], b[i * 3 + 2]);
+        halve(r3_paint[k], R3_TS, paint2[k]);
+        halve(paint2[k], R3_TS / 2, paint4[k]);
+    }
+    fclose(f);
+    return k == R3T_COUNT * R3_VARS;
 }
 
 /* ------------------------------------------------------------------ camera */
@@ -413,14 +433,16 @@ void r3_quad(R3View *v, const R3Surf *s, const float p[4][3], const float uv[4][
     if (!face_normal(p[0], p[1], p[2], n))
         return;
     pack_normal(n, pn);
-    if (s->tex >= r3_tex[0] && s->tex < r3_tex[0] + R3T_COUNT * R3_TS * R3_TS && s->tw == R3_TS) {
+    {
+        int own = s->tex >= r3_tex[0] && s->tex < r3_tex[0] + R3T_COUNT * R3_TS * R3_TS;
+        int paint = s->tex >= r3_paint[0] && s->tex < r3_paint[0] + R3T_COUNT * R3_VARS * R3_TS * R3_TS;
         float a = hypotf(q[1].x - q[0].x, q[1].y - q[0].y) / (fabsf(q[1].v - q[0].v) + .001f);
         float b = hypotf(q[2].x - q[1].x, q[2].y - q[1].y) / (fabsf(q[2].u - q[1].u) + .001f);
         float px = fminf(a, b);
-        int k = (int) ((s->tex - r3_tex[0]) / (R3_TS * R3_TS));
-        if (px < R3_TS * .8f) {
+        if ((own || paint) && px < R3_TS * .8f) {
+            int k = (int) ((s->tex - (own ? r3_tex[0] : r3_paint[0])) / (R3_TS * R3_TS)), far = px < R3_TS * .36f;
             ms = *s;
-            ms.tex = px < R3_TS * .36f ? tex4[k] : tex2[k];
+            ms.tex = own ? far ? tex4[k] : tex2[k] : far ? paint4[k] : paint2[k];
             ms.tw = ms.stride = px < R3_TS * .36f ? R3_TS / 4 : R3_TS / 2;
             s = &ms;
         }
@@ -485,6 +507,10 @@ void r3_model(R3View *v, const R3Model *m, const R3Inst *in)
             R += ((in->tint >> 16 & 255) * l - R) * k;
             G += ((in->tint >> 8 & 255) * l - G) * k;
             B += ((in->tint & 255) * l - B) * k;
+        }
+        if (r3_wash && !(f[9] & R3F_GLOW)) {
+            float l = (R + G + B) / 3;
+            R = l + (R - l) * .72f + 4, G = l + (G - l) * .72f, B = l + (B - l) * .72f - 4;
         }
         R *= in->bright / 256.f, G *= in->bright / 256.f, B *= in->bright / 256.f;
         tri_flat(v, a, b, c, rgbf(R, G, B) | ((f[9] & R3F_GLOW) && !in->stone ? (uint32_t) R3P_GLOW << 24 : 0), pn,
@@ -558,6 +584,10 @@ void r3_shade(const R3View *v, const R3Light *l, uint32_t *out)
                 float nx = p->n[0] / 127.f, ny = p->n[1] / 127.f, nz = p->n[2] / 127.f;
                 float seen = p->seen / 255.f, L[3], sky = .62f + .3f * ny + .16f * nz - .1f * nx;
                 uint32_t fl = p->c >> 24;
+                /* the dark edge a wash dries with: where something further off begins */
+                float ink = p->iz * .985f;
+                int edge = r3_wash && !(fl & R3P_GLOW) && x && y && x < v->w - 1 && y < v->h - 1
+                           && (p[-1].iz < ink || p[1].iz < ink || p[-v->w].iz < ink || p[v->w].iz < ink);
                 /* remembered: a dim, cool, even light */
                 L[0] = .21f * sky, L[1] = .24f * sky, L[2] = .30f * sky;
                 if (seen > 0) {
@@ -590,6 +620,8 @@ void r3_shade(const R3View *v, const R3Light *l, uint32_t *out)
                     int ch = (int) (p->c >> (16 - i * 8) & 255);
                     /* a light over 1 also lifts the colour a little, as eyes see it */
                     ch = ch * gam[t > 1024 ? 1024 : t < 0 ? 0 : t] / 190;
+                    if (edge)
+                        ch = ch * 2 / 5;
                     c |= (uint32_t) (ch > 255 ? 255 : ch) << (16 - i * 8);
                 }
             }
