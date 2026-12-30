@@ -278,6 +278,12 @@ static int is_open(const V3Scene *s, int x, int y)
            && !(glyph_is_cmap(g) && glyph_to_cmap(g) == S_stone);
 }
 
+/* open, and part of a room: not a corridor or doorway beyond the wall, which hide nothing worth seeing */
+static int is_room(const V3Scene *s, int x, int y)
+{
+    return is_open(s, x, y) && !IS_DOOR(levl[x][y].typ) && levl[x][y].typ != CORR && levl[x][y].typ != SCORR;
+}
+
 /* a wall between the viewer and a room is cut low, to see over: there is room just
  * beyond it, the way the view faces. One that runs straight away from the viewer hides nothing */
 static float wall_top(const V3Scene *s, int x, int y)
@@ -290,7 +296,7 @@ static float wall_top(const V3Scene *s, int x, int y)
     if ((facing % 4 == 0 && c == S_vwall) || (facing % 4 == 2 && c == S_hwall))
         return WALL_H;
     for (i = facing + 7; i <= facing + 9; i++)
-        if (is_open(s, x + ways[i % 8][0], y + ways[i % 8][1]))
+        if (is_room(s, x + ways[i % 8][0], y + ways[i % 8][1]))
             return LOW_H;
     return WALL_H;
 }
@@ -310,21 +316,38 @@ static void floor_quad(const R3Surf *sf, float x, float y, float z, float w, int
          flip & 2 ? 0 : e);
 }
 
+/* one side of a wall block, from its top at h down to what is beside it: bricks where
+ * that is a room or doorway; plain dark stone where it is rock, a tunnel dug through it, or
+ * a lower wall: nobody could see bricks there, it is only where the view cuts the wall away */
+static void wall_side(const V3Scene *s, int x, int y, int kind, int seen, float h, int dx, int dy)
+{
+    float n = wall_top(s, x + dx, y + dy), ax, az, bx, bz;
+    int open = is_open(s, x + dx, y + dy) && levl[x + dx][y + dy].typ != CORR && levl[x + dx][y + dy].typ != SCORR;
+    R3Surf sf = {r3_tex[(open ? R3T_WALL : R3T_CAP) + kind], R3_TS, R3_TS, open ? 256 : 150, 0, 0, 0, 0};
+
+    if (n >= h)
+        return;
+    sf.seen = seen;
+    /* its left and right ends, seen from outside */
+    ax = x + (dx > 0 || dy < 0), az = y + (dy > 0 || dx > 0);
+    bx = x + (dx > 0 || dy > 0), bz = y + (dy > 0 || dx < 0);
+    quad(&sf, ax, h, az, ax, n, az, bx, n, bz, bx, h, bz, 0, 1 - h, 1, 1 - n);
+}
+
 static void draw_wall3(const V3Scene *s, int x, int y, int seen)
 {
-    int g = CELL(x, y)->glyph, k = wall_kind(g);
-    float h = wall_top(s, x, y), n, x1 = x + 1.f, z1 = y + 1.f;
-    R3Surf sf = {r3_tex[R3T_WALL + k], R3_TS, R3_TS, 256, 0, 0, 0, 0};
+    int k = wall_kind(CELL(x, y)->glyph);
+    float h = wall_top(s, x, y);
+    R3Surf sf = {r3_tex[R3T_CAP + k], R3_TS, R3_TS, 256, 0, 0, 0, 0};
     sf.seen = seen;
-    if (vw.eye[2] > z1 && (n = wall_top(s, x, y + 1)) < h)
-        quad(&sf, x, h, z1, x, n, z1, x1, n, z1, x1, h, z1, 0, 1 - h, 1, 1 - n);
-    if (vw.eye[2] < y && (n = wall_top(s, x, y - 1)) < h)
-        quad(&sf, x1, h, y, x1, n, y, x, n, y, x, h, y, 0, 1 - h, 1, 1 - n);
-    if (vw.eye[0] > x1 && (n = wall_top(s, x + 1, y)) < h)
-        quad(&sf, x1, h, z1, x1, n, z1, x1, n, y, x1, h, y, 0, 1 - h, 1, 1 - n);
-    if (vw.eye[0] < x && (n = wall_top(s, x - 1, y)) < h)
-        quad(&sf, x, h, y, x, n, y, x, n, z1, x, h, z1, 0, 1 - h, 1, 1 - n);
-    sf.tex = r3_tex[R3T_CAP + k];
+    if (vw.eye[2] > y + 1)
+        wall_side(s, x, y, k, seen, h, 0, 1);
+    if (vw.eye[2] < y)
+        wall_side(s, x, y, k, seen, h, 0, -1);
+    if (vw.eye[0] > x + 1)
+        wall_side(s, x, y, k, seen, h, 1, 0);
+    if (vw.eye[0] < x)
+        wall_side(s, x, y, k, seen, h, -1, 0);
     floor_quad(&sf, x, h, y, 1, x ^ y);
 }
 
