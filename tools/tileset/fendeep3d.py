@@ -78,7 +78,7 @@ def moss(p, v, n, spots):
 
 def wall(kind, v):
     p, pal = Painter(31), WALLS[kind]
-    gap = {"gehennom": (150, 60, 30), "mine": (40, 30, 24)}.get(kind, (36, 30, 26))
+    gap = {"gehennom": (92, 40, 26), "mine": (40, 30, 24)}.get(kind, (36, 30, 26))
     if kind == "mine":
         for i in range(16):
             p.blob(i % 4 * 8 + p.r.uniform(-1, 1), i // 4 * 8 + p.r.uniform(-1, 1), p.r.uniform(5, 7),

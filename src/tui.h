@@ -83,6 +83,7 @@ typedef struct {
     int zoom;                  /* text: index into the zoom table */
     int tiles;                 /* map style: 0 text, 1 NetHack tiles, 2 Fendeep, 3 Lamplit, 4 3D */
     int flat;                  /* the flat style last used (0..3): "Traditional" */
+    int look3d;                /* 3D: 0 plain bricks, 1 Fendeep's stone and ground */
     int tzoom;                 /* tiles: zoom step */
     int boxwalls;              /* line-drawing walls */
     int fade;                  /* what is out of sight fades to dark */

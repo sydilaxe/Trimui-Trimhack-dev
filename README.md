@@ -92,6 +92,8 @@ once as plain triangles into `package/superduper/models.sdm.gz` ([how](tools/sup
   beams, explosions and sparks. It shows only what the flat map shows. It draws only when something changes.
 - [`tools/tileset/lamplit.py`](tools/tileset/lamplit.py) ties the models to NetHack's tile list, and
   [`lamplit.c`](tools/tileset/lamplit.c) draws Lamplit's 64×64 tiles with the same renderer (`make lamplit`).
+- Its stone, floors, water and lava are Fendeep's, painted as surfaces that repeat without a seam by
+  [`fendeep3d.py`](tools/tileset/fendeep3d.py). START → 3D look switches to the renderer's own plain bricks.
 - The view is drawn at half the screen's resolution. `TRIMHACK_3D_SCALE` in `launch.sh` changes that: `1` is
   sharpest, `3` fastest. `TRIMHACK_3D_TIME=1` writes each picture's time to `log.txt`.
 

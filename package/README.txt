@@ -14,8 +14,8 @@ CONTROLS
                       map zoom, message log).
   SELECT              Message log.
   START / MENU        Game menu: save, map style (NetHack tiles / Fendeep /
-                      Lamplit / 3D / text, remembered), zoom, fade to dark (what is out of
-                      sight drawn darker), sound, options, help.
+                      Lamplit / 3D / text, remembered), 3D look, zoom, fade to dark (what
+                      is out of sight drawn darker), sound, options, help.
 
   Brick Pro:
   Right stick         Look around the map (the view moves; acting brings it back).

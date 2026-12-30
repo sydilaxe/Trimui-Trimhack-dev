@@ -108,7 +108,6 @@ uint32_t r3_tex[R3T_COUNT][R3_TS * R3_TS];
 static uint32_t tex2[R3T_COUNT][R3_TS * R3_TS / 4], tex4[R3T_COUNT][R3_TS * R3_TS / 16];
 uint32_t r3_paint[R3T_COUNT * R3_VARS][R3_TS * R3_TS];
 static uint32_t paint2[R3T_COUNT * R3_VARS][R3_TS * R3_TS / 4], paint4[R3T_COUNT * R3_VARS][R3_TS * R3_TS / 16];
-int r3_wash;
 
 static void halve(const uint32_t *s, int n, uint32_t *d)
 {
@@ -508,10 +507,6 @@ void r3_model(R3View *v, const R3Model *m, const R3Inst *in)
             G += ((in->tint >> 8 & 255) * l - G) * k;
             B += ((in->tint & 255) * l - B) * k;
         }
-        if (r3_wash && !(f[9] & R3F_GLOW)) {
-            float l = (R + G + B) / 3;
-            R = l + (R - l) * .72f + 4, G = l + (G - l) * .72f, B = l + (B - l) * .72f - 4;
-        }
         R *= in->bright / 256.f, G *= in->bright / 256.f, B *= in->bright / 256.f;
         tri_flat(v, a, b, c, rgbf(R, G, B) | ((f[9] & R3F_GLOW) && !in->stone ? (uint32_t) R3P_GLOW << 24 : 0), pn,
                  in->seen, f[9] & R3F_THIN);
@@ -584,10 +579,6 @@ void r3_shade(const R3View *v, const R3Light *l, uint32_t *out)
                 float nx = p->n[0] / 127.f, ny = p->n[1] / 127.f, nz = p->n[2] / 127.f;
                 float seen = p->seen / 255.f, L[3], sky = .62f + .3f * ny + .16f * nz - .1f * nx;
                 uint32_t fl = p->c >> 24;
-                /* the dark edge a wash dries with: where something further off begins */
-                float ink = p->iz * .985f;
-                int edge = r3_wash && !(fl & R3P_GLOW) && x && y && x < v->w - 1 && y < v->h - 1
-                           && (p[-1].iz < ink || p[1].iz < ink || p[-v->w].iz < ink || p[v->w].iz < ink);
                 /* remembered: a dim, cool, even light */
                 L[0] = .21f * sky, L[1] = .24f * sky, L[2] = .30f * sky;
                 if (seen > 0) {
@@ -620,8 +611,6 @@ void r3_shade(const R3View *v, const R3Light *l, uint32_t *out)
                     int ch = (int) (p->c >> (16 - i * 8) & 255);
                     /* a light over 1 also lifts the colour a little, as eyes see it */
                     ch = ch * gam[t > 1024 ? 1024 : t < 0 ? 0 : t] / 190;
-                    if (edge)
-                        ch = ch * 2 / 5;
                     c |= (uint32_t) (ch > 255 ? 255 : ch) << (16 - i * 8);
                 }
             }

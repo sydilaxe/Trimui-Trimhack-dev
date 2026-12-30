@@ -46,7 +46,6 @@ void r3_textures(void);
 #define R3_VARS 4
 extern uint32_t r3_paint[R3T_COUNT * R3_VARS][R3_TS * R3_TS];
 int r3_load_paint(const char *path); /* 1 loaded */
-extern int r3_wash; /* models in Fendeep's muted colours, with a dark edge */
 
 typedef struct {
     float iz;          /* 1/depth; 0: nothing here */

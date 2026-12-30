@@ -563,6 +563,7 @@ static void draw_map_3d(void)
         pan_y = max(0, min(ROWNO - 1, s.fy + pan_y)) - s.fy;
     s.fx += pan_x, s.fy += pan_y;
     s.zoom = tui_cfg.tzoom;
+    s.look = tui_cfg.look3d;
     s.turn = view_turn, s.tilt = view_tilt;
     s.snap = view_snap;
     s.cursor = !show_cursor ? 0 : trimui_in_getpos ? 2 : 1;
@@ -1734,7 +1735,15 @@ static int run_cmd(const TuiCmd *c)
             tui_cfg.boxwalls = !tui_cfg.boxwalls;
             tui_cfg_save();
         } else if (!strcmp(c->keys, "!tiles"))
-            next_map_style(); else if (!strcmp(c->keys, "!controls"))
+            next_map_style();
+        else if (!strcmp(c->keys, "!look3d")) {
+            if (v3d_there()) {
+                tui_cfg.look3d = !tui_cfg.look3d;
+                tui_cfg_save();
+                tui_toast(tui_cfg.look3d ? "3D look: Fendeep" : "3D look: plain");
+            } else
+                tui_toast("No 3D view here");
+        } else if (!strcmp(c->keys, "!controls"))
             controls_help();
         else if (!strcmp(c->keys, "!sound"))
             sound_menu();
@@ -2135,46 +2144,55 @@ static int game_menu(void)
 {
     static const char *const labels[] = {
         "Resume", "Character", "Save and exit", "Controls and buttons", "Map zoom in", "Map zoom out",
-        "Map style", "Line-drawn walls (text)", "Fade to dark", "Sound volumes", "Message log", "NetHack options",
+        "Map style", "3D look", "Line-drawn walls (text)", "Fade to dark", "Sound volumes", "Message log", "NetHack options",
         "NetHack help", "Check for updates", "Quit game (no save)",
     };
     static const char *const ids[] = {
-        "", "character", "save", "controls", "zoom", "zoomout", "tiles", "walls", "fade", "sound", "msglog", "options", "help", "update", "quit",
+        "", "character", "save", "controls", "zoom", "zoomout", "tiles", "look3d", "walls", "fade", "sound", "msglog", "options", "help", "update", "quit",
     };
-    TuiItem items[16];
+    TuiItem items[sizeof labels / sizeof labels[0]];
+    int which[sizeof labels / sizeof labels[0]];
     TuiList L;
-    int i, r;
+    int i, n = 0, r;
     char title[64];
 
     memset(items, 0, sizeof items);
     for (i = 0; i < (int) (sizeof labels / sizeof labels[0]); i++) {
-        items[i].text = (char *) labels[i];
-        items[i].selectable = 1;
-    }
-    items[6].right = tilesets[tiles_on() ? tui_cfg.tiles : 0].name;
-    items[7].right = tui_cfg.boxwalls ? "on" : "off";
-    items[8].right = tui_cfg.fade ? "on" : "off";
-    {
         static char ver[48];
-        const UpdateStatus *u = update_status();
-        if (u->state == UP_AVAILABLE)
-            snprintf(ver, sizeof ver, "v%s is out", u->latest);
-        else
-            snprintf(ver, sizeof ver, "v%s", TRIMHACK_VERSION);
-        items[13].right = ver;
+        if (!strcmp(ids[i], "look3d") && !v3d_there())
+            continue; /* NetHack 3.6.7: no 3D view */
+        if (!strcmp(ids[i], "tiles"))
+            items[n].right = tilesets[tiles_on() ? tui_cfg.tiles : 0].name;
+        else if (!strcmp(ids[i], "look3d"))
+            items[n].right = tui_cfg.look3d ? "Fendeep" : "plain";
+        else if (!strcmp(ids[i], "walls"))
+            items[n].right = tui_cfg.boxwalls ? "on" : "off";
+        else if (!strcmp(ids[i], "fade"))
+            items[n].right = tui_cfg.fade ? "on" : "off";
+        else if (!strcmp(ids[i], "update")) {
+            const UpdateStatus *u = update_status();
+            if (u->state == UP_AVAILABLE)
+                snprintf(ver, sizeof ver, "v%s is out", u->latest);
+            else
+                snprintf(ver, sizeof ver, "v%s", TRIMHACK_VERSION);
+            items[n].right = ver;
+        }
+        items[n].text = (char *) labels[i];
+        items[n].selectable = 1;
+        which[n++] = i;
     }
     memset(&L, 0, sizeof L);
     snprintf(title, sizeof title, "Trimhack %s - slot %d", TRIMHACK_VERSION, trimui_slot);
     L.title = title;
     L.items = items;
-    L.n = i;
+    L.n = n;
     L.how = TUI_PICK_ONE;
     L.hint = "A: choose   B: back";
     r = tui_list_run(&L);
     tui_input_flush();
     if (r <= 0)
         return 0;
-    return run_cmd(tui_cmd_find(ids[r]));
+    return run_cmd(tui_cmd_find(ids[which[r]]));
 }
 
 /* getpos: the X popup there */

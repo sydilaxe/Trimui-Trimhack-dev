@@ -36,6 +36,7 @@ int v3d_draw(const V3Scene *s)
 NH_TILEMAP_DECL;
 
 #define MODELS "lamplit.3d"
+#define PAINT "fendeep.3dt"
 #define WALL_H .85f
 #define LOW_H .26f
 #define GLIDE_MS 150.f
@@ -74,7 +75,9 @@ static float glow[ROWNO][COLNO][3];
 
 /* its own dice: the game's must not be disturbed */
 static unsigned dice = 1;
-static int painted; /* Fendeep's stone and ground */
+static int have_paint, painted; /* Fendeep's stone and ground (V3Scene.look) */
+
+/* a square's surface; the painted ones differ a little from square to square */
 static const uint32_t *skin(int k, int x, int y)
 {
     return painted ? r3_paint[k * R3_VARS + ((x * 7 + y * 13 + (x * y >> 1)) & (R3_VARS - 1))] : r3_tex[k];
@@ -106,9 +109,8 @@ int v3d_ready(void)
         tried = 1;
         if (r3_load(&models, MODELS)) {
             r3_textures();
-            if (getenv("LOOK") && r3_load_paint("fendeep.3dt"))
-                painted = 1, r3_wash = atoi(getenv("LOOK")) > 1;
-            fprintf(stderr, "trimhack: 3D: %d models\n", models.nmodels);
+            have_paint = r3_load_paint(PAINT);
+            fprintf(stderr, "trimhack: 3D: %d models%s\n", models.nmodels, have_paint ? "" : ", no " PAINT);
         } else
             fprintf(stderr, "trimhack: no %s: no 3D view\n", MODELS);
     }
@@ -466,7 +468,7 @@ static Uint32 sum_up(const V3Scene *s)
     const unsigned char *p = (const unsigned char *) s->cells;
     Uint32 h = 2166136261u;
     size_t i;
-    int v[] = {s->fx, s->fy, s->zoom, s->cursor, s->cx, s->cy, s->w, s->h, u.ux, u.uy,
+    int v[] = {s->fx, s->fy, s->zoom, s->cursor, s->cx, s->cy, s->w, s->h, s->look, u.ux, u.uy,
                (int) (s->turn * 1000), (int) (s->tilt * 1000)};
 #define MIX(b) (h = (h ^ (b)) * 16777619u)
     for (i = 0; i < sizeof(MapCell) * COLNO * ROWNO; i += 4)
@@ -527,6 +529,7 @@ int v3d_draw(const V3Scene *s)
             return 0;
         }
     }
+    painted = s->look && have_paint;
     /* nothing new: the same picture (a menu is being moved about over it) */
     sum = sum_up(s);
     if (sum == last_sum && !last_moving && !s->snap) {
