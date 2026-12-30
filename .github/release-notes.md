@@ -8,10 +8,14 @@ Copy `Trimhack-mustardos.muxapp` into the `ARCHIVE` folder of the first SD card,
 version keeps your saved games, scores, `.nethackrc` and button choices (`trimhack.cfg`). From this
 version on, Trimhack can also update itself over Wi-Fi.
 
+**New in 0.7.1**
+- 3D has Fendeep's painted stone, floors, water and lava. START → 3D look switches to plain bricks and back.
+- Brick Pro: in 3D the right stick turns and tilts the view. Up is always away from you; L3 faces north again.
+- Fixed: in 3D, stray bits of wall showed where walls meet at corners.
+
 **New in 0.7.0: 3D**
 - Trimhack asks at the start how you want to play: Traditional, or 3D. 3D is the same NetHack 5.0 game and the
   same saves, drawn as a lit dungeon: your lamp, shadows, and spells that light the walls.
-- Brick Pro: in 3D the right stick turns and tilts the view. Up is always away from you; L3 faces north again.
 - Lamplit, a new flat map style, is drawn from the same models (START → Map style).
 - The models are from Super-duper NetHack by Trailmarks HQ, changed for Trimhack.
 
