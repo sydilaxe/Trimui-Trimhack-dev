@@ -8,6 +8,11 @@ Copy `Trimhack-mustardos.muxapp` into the `ARCHIVE` folder of the first SD card,
 version keeps your saved games, scores, `.nethackrc` and button choices (`trimhack.cfg`). From this
 version on, Trimhack can also update itself over Wi-Fi.
 
+**New in 0.7.2**
+- 3D: a thin dark line runs round creatures, things and doors, to tell them apart from the ground and each other.
+- Fixed: a new hero, if the game was closed before their first turn, could lose their slot's name and be taken for
+  an old NetHack 3.6.7 game.
+
 **New in 0.7.1**
 - 3D has Fendeep's painted stone, floors, water and lava. START → 3D look switches to plain bricks and back.
 - Brick Pro: in 3D the right stick turns and tilts the view. Up is always away from you; L3 faces north again.
