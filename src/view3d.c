@@ -560,6 +560,7 @@ int v3d_draw(const V3Scene *s)
     }
     r3_camera(&vw, cam_x, .2f, cam_z, cam_dist, cam_turn, cam_tilt, vw.w * 1.3f);
     facing = (int) floorf(cam_turn / .785398f + 8.5f) % 8;
+    vw.outline = 1;
     r3_clear(&vw);
 
     /* light standing on each square */

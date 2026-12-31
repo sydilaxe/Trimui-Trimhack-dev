@@ -56,12 +56,15 @@ typedef struct {
 #define R3P_FLOOR 1
 #define R3P_GLOW 2
 #define R3P_SHADOW 4
+#define R3P_THING 8       /* part of a model, not of the ground or a wall */
+#define R3P_THIN 16       /* see-through, every other point: no line round it, which would fill it in */
 
 typedef struct {
     int w, h;
     R3Pix *px;
     float eye[3], rt[3], up[3], fw[3]; /* camera */
     float foc, cx, cy;
+    int outline;       /* a dark line round things and along walls' edges */
     int oblique;       /* flat tiles: square on, things leaning up the picture */
     float ox, oy, ok, os;
 } R3View;

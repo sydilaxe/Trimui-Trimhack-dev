@@ -2823,8 +2823,10 @@ static void trimui_outrip(winid w, int how, time_t when)
  * wakes whatever is waiting for a button): NetHack saves and exits */
 static void on_quit(void)
 {
-    if (!program_state.done_hup)
+    if (!program_state.done_hup) {
+        slot_write_info(); /* now: between a new hero's first words and the first turn, NetHack saves and exits at once */
         hangup(SIGHUP);
+    }
 }
 
 static void trimui_init_nhwindows(int *argcp, char **argv)
@@ -2977,7 +2979,7 @@ static void slot_write_info(void)
     SafeFile sf;
     FILE *f;
 
-    if (!program_state.in_moveloop || program_state.gameover)
+    if (!(program_state.in_moveloop || program_state.something_worth_saving) || program_state.gameover)
         return;
     snprintf(path, sizeof path, "save/slot%d.info", trimui_slot);
     if (!(f = safe_open(&sf, path)))
